@@ -1,0 +1,25 @@
+# Build output
+dist/
+**/bin/
+**/obj/
+**/*.mez
+
+# Assembled-but-gitignored connector .pq (the inliner writes these)
+connectors/SwaggerBridgeGeneric/SwaggerBridgeGeneric.pq
+connectors/oauth-build/
+
+# Secrets
+secrets/
+*.client_id
+*.client_secret
+
+# Reference clone
+.references/
+
+# Editor / OS
+.vs/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
