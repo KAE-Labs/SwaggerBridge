@@ -8,6 +8,13 @@
 // substitute [#"type" = "record"] (an open-shape placeholder) and stop.
 // Why: Power Query's nav-table column expansion needs the return type upfront;
 // a cycle in a schema can't expand infinitely, so we shape-erase it.
+//
+// Implementation note: _Walk carries a `stack` (list of canonical JSON Pointer
+// strings currently on the walk path) and a `curPtr` (text — the canonical path
+// of the current node, seeded as "#" from ResolveAll).  When descending into a
+// record field the child's path is appended to the stack; when chasing a $ref the
+// $ref target's ptr is appended.  Cycle detection fires when a $ref ptr is already
+// anywhere in the stack.
 
 shared RefResolver.ResolveInternal = (spec as record, pointer as text) as any =>
     let
@@ -22,17 +29,25 @@ shared RefResolver.ResolveInternal = (spec as record, pointer as text) as any =>
 
 shared RefResolver.ResolveAll = (spec as record) as record =>
     let
-        result = RefResolver._Walk(spec, spec, {}, Diagnostics.New())
+        result = RefResolver._Walk(spec, spec, {}, Diagnostics.New(), "#")
     in
         [ Resolved = result[Value], Diagnostics = result[Diagnostics] ];
 
-shared RefResolver._Walk = (node as any, root as record, stack as list, diags as record) as record =>
+// _Walk(node, root, stack, diags, curPtr)
+//   node   — current value being walked
+//   root   — the whole spec document (for ResolveInternal lookups)
+//   stack  — list of canonical JSON Pointer strings on the current walk path;
+//            grows as we descend fields and chase $refs
+//   diags  — accumulated diagnostics bag
+//   curPtr — text; canonical JSON Pointer of this node (e.g. "#/components/schemas/Pet")
+shared RefResolver._Walk = (node as any, root as record, stack as list, diags as record, curPtr as text) as record =>
     if node is record then
         if Record.HasFields(node, {"$ref"}) then
             let
-                ptr = Record.Field(node, "$ref")
+                ptr = Record.Field(node, "$ref"),
+                stackWithCur = stack & { curPtr }
             in
-                if List.Contains(stack, ptr) then
+                if List.Contains(stackWithCur, ptr) then
                     [ Value = [ #"type" = "record" ], Diagnostics = diags ]
                 else
                     let
@@ -46,7 +61,7 @@ shared RefResolver._Walk = (node as any, root as record, stack as list, diags as
                         substituted =
                             if target[HasError] then [ #"type" = "any" ]
                             else target[Value],
-                        recursed = RefResolver._Walk(substituted, root, stack & { ptr }, diags2)
+                        recursed = RefResolver._Walk(substituted, root, stackWithCur & { ptr }, diags2, ptr)
                     in
                         recursed
         else
@@ -57,7 +72,8 @@ shared RefResolver._Walk = (node as any, root as record, stack as list, diags as
                     [ Acc = node, Diags = diags ],
                     (state, n) =>
                         let
-                            childResult = RefResolver._Walk(Record.Field(state[Acc], n), root, stack, state[Diags]),
+                            childPtr = curPtr & "/" & n,
+                            childResult = RefResolver._Walk(Record.Field(state[Acc], n), root, stack & { childPtr }, state[Diags], childPtr),
                             updated = Record.TransformFields(state[Acc], { n, each childResult[Value] })
                         in
                             [ Acc = updated, Diags = childResult[Diagnostics] ]
@@ -71,7 +87,8 @@ shared RefResolver._Walk = (node as any, root as record, stack as list, diags as
                 [ Items = {}, Diags = diags ],
                 (state, i) =>
                     let
-                        childResult = RefResolver._Walk(node{i}, root, stack, state[Diags])
+                        childPtr = curPtr & "/" & Text.From(i),
+                        childResult = RefResolver._Walk(node{i}, root, stack & { childPtr }, state[Diags], childPtr)
                     in
                         [ Items = state[Items] & { childResult[Value] }, Diags = childResult[Diagnostics] ]
             )
