@@ -1,0 +1,37 @@
+name: tier2-integration
+on:
+  schedule:
+    - cron: "23 4 * * *"     # 04:23 UTC nightly
+  workflow_dispatch:
+
+jobs:
+  integration-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Power Query SDK
+        shell: pwsh
+        run: |
+          $vsix = ".references/DataConnectors/PowerQuerySdk.vsix"
+          $extDir = "$env:USERPROFILE\.vscode\extensions\powerquery.vscode-powerquery-sdk-extracted"
+          Expand-Archive -Path $vsix -DestinationPath $extDir -Force
+          $exe = Get-ChildItem -Path "$env:USERPROFILE\.vscode\extensions" -Filter "PQTest.exe" -Recurse | Select -First 1 -ExpandProperty FullName
+          "PQTEST_EXE=$exe" | Out-File -Append -FilePath $env:GITHUB_ENV
+
+      - name: Build Generic
+        shell: pwsh
+        run: ./tools/forge.ps1 build generic
+
+      - name: Set Anonymous credentials for Petstore
+        shell: pwsh
+        run: |
+          $cred = & $env:PQTEST_EXE credential-template -e dist/SwaggerBridgeGeneric.mez `
+            -q tests/integration/Petstore.Live.query.pq --prettyPrint --authenticationKind Anonymous
+          $cred | Out-File -FilePath petstore_cred.json -Encoding utf8
+          Get-Content petstore_cred.json | & $env:PQTEST_EXE set-credential `
+            -e dist/SwaggerBridgeGeneric.mez -q tests/integration/Petstore.Live.query.pq
+
+      - name: Run tier 2 integration tests
+        shell: pwsh
+        run: ./tools/forge.ps1 test integration
