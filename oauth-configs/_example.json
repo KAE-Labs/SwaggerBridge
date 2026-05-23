@@ -1,0 +1,31 @@
+{
+  "name":        "Example",
+  "kind":        "SwaggerBridge.Example",
+  "label":       "Example API",
+  "buttonText":  "Example API",
+  "buttonHelp":  "Connect to the Example API via its OpenAPI spec",
+  "learnMoreUrl":"https://example.com/api/docs",
+
+  "specUrl":         "https://example.com/openapi.json",
+  "baseUrlOverride": null,
+
+  "oauth": {
+    "clientIdFile":     "secrets/example_client_id",
+    "clientSecretFile": "secrets/example_client_secret",
+    "authorizeUrl":     "https://example.com/oauth/authorize",
+    "tokenUrl":         "https://example.com/oauth/token",
+    "scopes":           [ "read" ],
+    "redirectUri":      "https://oauth.powerbi.com/views/oauthredirect.html",
+    "usePKCE":          false,
+    "tokenAuthMethod":  "client_secret_basic",
+    "testEndpoint":     "/v1/me"
+  },
+
+  "pagination": {
+    "defaultMode": "auto",
+    "overrides": {}
+  },
+
+  "icons": "icons/example/",
+  "version": "0.1.0"
+}
