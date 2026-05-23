@@ -211,3 +211,41 @@ shared Parser.V3._GeneratePages = (pager as function, maxPages as nullable numbe
         combined = if List.IsEmpty(nonNullPages) then #table({}, {}) else Table.Combine(nonNullPages)
     in
         combined;
+
+// Parser.V3.Parse — top-level orchestration.
+// Wires ResolveAll -> Enumerate -> AttachInvoke -> NavTable.Build.
+shared Parser.V3.Parse = (specBinary as binary, options as record) as table =>
+    let
+        spec = Json.Document(specBinary),
+        resolveContext = [ BaseUrl = Record.FieldOrDefault(options, "BaseUrlOverride", null), Cache = [] ],
+        resolved = RefResolver.ResolveAll(spec, resolveContext),
+        baseUrl = if Record.FieldOrDefault(options, "BaseUrlOverride", null) <> null then
+                      options[BaseUrlOverride]
+                  else if Record.HasFields(resolved[Resolved], {"servers"}) and List.Count(resolved[Resolved][servers]) > 0 then
+                      resolved[Resolved][servers]{0}[url]
+                  else
+                      "/",
+        enumerated = Parser.V3.Enumerate(resolved[Resolved], resolved[Diagnostics]),
+
+        // Filter deprecated endpoints if requested
+        descriptorsFiltered = if Record.FieldOrDefault(options, "IncludeDeprecated", false) then
+                                  enumerated[Descriptors]
+                              else
+                                  List.Select(enumerated[Descriptors], each not _[Deprecated]),
+
+        webFn = if Record.HasFields(options, {"Web"}) then options[Web]
+                else (url, overrides) => [ Body = Json.Document(Web.Contents(url)), Headers = [] ],
+
+        attachContext = [
+            BaseUrl = baseUrl,
+            Web = webFn,
+            PaginationMode = options[PaginationMode],
+            MaxPages = options[MaxPages],
+            PaginationOverrides = Record.FieldOrDefault(options, "PaginationOverrides", [])
+        ],
+
+        withInvoke = Parser.V3.AttachInvoke(descriptorsFiltered, resolved[Resolved], attachContext),
+
+        nav = NavTable.Build(withInvoke, enumerated[Diagnostics], options)
+    in
+        nav;
