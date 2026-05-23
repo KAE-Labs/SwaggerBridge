@@ -1,8 +1,5 @@
-// @import-assertions
 let
-    assertions = Expression.Evaluate(Text.FromBinary(File.Contents("tests/parser/_assertions.pq")), #shared),
-    Fact = assertions[Fact],
-    Summarize = Record.Field(assertions, "Facts.Summarize"),
+// @import-assertions
 
     endpointHigh = [
         Name = "listCharges",
@@ -27,4 +24,4 @@ let
         Fact("Medium-confidence is 'medium'",      "medium", medium[Confidence])
     }
 in
-    Summarize(facts)
+    #"Facts.Summarize"(facts)

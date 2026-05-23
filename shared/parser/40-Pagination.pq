@@ -57,7 +57,12 @@ shared Pagination.Detect = (endpoint as record, spec as record) as record =>
             else if cursorParam <> null and cursorRespField <> null then
                 [ Mode = "cursor", Confidence = "high",
                   Config = [ CursorParam = cursorParam, CursorField = cursorRespField ] ]
-            // Medium: cursor param without matching response field
+            // Conflict: both page and cursor signals — check before medium-cursor so this
+            // isn't masked by the medium-cursor branch (which would fire on any cursor param).
+            else if pagePair <> null and cursorParam <> null then
+                [ Mode = "ambiguous", Confidence = "low",
+                  Config = [ Seen = { "page-pair", "cursor-param" } ] ]
+            // Medium: cursor param without matching response field (and no page-pair conflict)
             else if cursorParam <> null and cursorRespField = null then
                 [ Mode = "cursor", Confidence = "medium",
                   Config = [ CursorParam = cursorParam, CursorField = "next" ] ]
@@ -65,10 +70,6 @@ shared Pagination.Detect = (endpoint as record, spec as record) as record =>
             else if List.Contains(responseFieldNames, "next") and cursorParam = null then
                 [ Mode = "cursor", Confidence = "medium",
                   Config = [ CursorParam = "cursor", CursorField = "next" ] ]
-            // Conflict: both page and cursor signals
-            else if pagePair <> null and cursorParam <> null then
-                [ Mode = "ambiguous", Confidence = "low",
-                  Config = [ Seen = { "page-pair", "cursor-param" } ] ]
             else
                 [ Mode = "none", Confidence = "high", Config = [] ]
     in

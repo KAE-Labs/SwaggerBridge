@@ -38,8 +38,54 @@ function Test-Parser {
             $tmpQuery = Join-Path $tmpDir $qf.Name
             [System.IO.File]::WriteAllText($tmpQuery, $composed, [System.Text.UTF8Encoding]::new($false))
 
-            & $pqtest run-test -e $extension -q $tmpQuery
+            # Capture stdout; pqtest returns exit code 0 even on M parse failures
+            # and even when individual Fact assertions fail inside the harness.
+            # We detect both by inspecting the JSON output:
+            #   - Outer Status == "Failed"  → parse/eval error (e.g. syntax error)
+            #   - Any Output row with Result starting "Failure" → a Fact assertion failed
+            $rawOutput = & $pqtest run-test -e $extension -q $tmpQuery 2>&1
+            Write-Output $rawOutput
+
+            $testFailed = $false
             if ($LASTEXITCODE -ne 0) {
+                $testFailed = $true
+            } else {
+                try {
+                    $results = $rawOutput | ConvertFrom-Json
+                    foreach ($r in $results) {
+                        # Outer status: catches parse errors, eval errors
+                        if ($r.Status -ne "Passed") {
+                            $errMsg = if ($r.Error) { $r.Error.Message } else { $r.Details }
+                            Write-Warning ("  Parse/eval error: " + $errMsg)
+                            $testFailed = $true
+                        }
+                        # Inner Output rows: catches Fact assertion failures.
+                        # The harness sets Result = "Failure ..." on failed facts and
+                        # Result = null on the summary header when any fact fails.
+                        if ($r.Output) {
+                            foreach ($row in $r.Output) {
+                                if ($row.Result -and $row.Result.TrimStart().StartsWith("Failure")) {
+                                    Write-Warning ("  Fact failed — " + $row.Notes + ": " + $row.Details)
+                                    $testFailed = $true
+                                }
+                            }
+                            # Also detect a null/missing summary header, which indicates
+                            # that Facts.Summarize itself errored (e.g. all facts threw).
+                            $header = $r.Output | Select-Object -First 1
+                            if ($null -eq $header.Result -and $r.Output.Count -gt 0) {
+                                Write-Warning ("  Summary header is null — at least one Fact threw an error")
+                                $testFailed = $true
+                            }
+                        }
+                    }
+                } catch {
+                    # JSON parse failed — treat as failure so we don't silently pass
+                    Write-Warning ("  Could not parse pqtest output as JSON: " + $_)
+                    $testFailed = $true
+                }
+            }
+
+            if ($testFailed) {
                 Write-Warning ("FAIL: " + $qf.Name)
                 $failures++
             }

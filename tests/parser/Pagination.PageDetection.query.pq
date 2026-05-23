@@ -1,8 +1,5 @@
-// @import-assertions
 let
-    assertions = Expression.Evaluate(Text.FromBinary(File.Contents("tests/parser/_assertions.pq")), #shared),
-    Fact = assertions[Fact],
-    Summarize = Record.Field(assertions, "Facts.Summarize"),
+// @import-assertions
 
     endpoint = [
         Name = "listUsers",
@@ -22,4 +19,4 @@ let
         Fact("Config.SizeParam is per_page", "per_page", out[Config][SizeParam])
     }
 in
-    Summarize(facts)
+    #"Facts.Summarize"(facts)
