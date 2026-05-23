@@ -9,7 +9,6 @@ See [docs/superpowers/specs/2026-05-22-swaggerbridge-design.md](docs/superpowers
 
 ## Quickstart
 
-```markdown
 ```powershell
 # Build the Generic connector
 ./tools/forge.ps1 build generic
@@ -19,7 +18,6 @@ See [docs/superpowers/specs/2026-05-22-swaggerbridge-design.md](docs/superpowers
 
 # List available subcommands
 ./tools/forge.ps1 -?
-```
 ```
 
 ## Prerequisites
