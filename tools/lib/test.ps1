@@ -2,8 +2,8 @@
     param([string] $Subcommand, [string] $RepoRoot, [string[]] $Rest)
     switch ($Subcommand) {
         "parser"      { Test-Parser -RepoRoot $RepoRoot }
-        "integration" { throw "Not yet implemented — see Phase 14" }
-        "all"         { Test-Parser -RepoRoot $RepoRoot }
+        "integration" { Test-Integration -RepoRoot $RepoRoot }
+        "all"         { Test-Parser -RepoRoot $RepoRoot; Test-Integration -RepoRoot $RepoRoot }
         default       { throw "Usage: forge.ps1 test [parser|integration|all]" }
     }
 }
@@ -99,6 +99,23 @@ function Test-Parser {
         exit 1
     }
     Write-Output ("All " + $queryFiles.Count + " test file(s) passed.")
+}
+
+function Test-Integration {
+    param([string] $RepoRoot)
+    $pqtest = Get-PQTest
+    $extension = Join-Path $RepoRoot "dist/SwaggerBridgeGeneric.mez"
+    if (-not (Test-Path $extension)) { throw "$extension not found. Run forge build generic first." }
+
+    $files = Get-ChildItem -Path (Join-Path $RepoRoot "tests/integration") -Filter "*.query.pq" -File
+    $failures = 0
+    foreach ($qf in $files) {
+        Write-Output ("--- " + $qf.Name)
+        & $pqtest run-test -e $extension -q $qf.FullName
+        if ($LASTEXITCODE -ne 0) { $failures++ }
+    }
+    if ($failures -gt 0) { Write-Error ("$failures integration test(s) failed."); exit 1 }
+    Write-Output ("All " + $files.Count + " integration test(s) passed.")
 }
 
 function Get-AssertionsBlock {
