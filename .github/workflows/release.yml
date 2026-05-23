@@ -1,0 +1,44 @@
+name: release
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-sign-publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Power Query SDK
+        shell: pwsh
+        run: |
+          $vsix = ".references/DataConnectors/PowerQuerySdk.vsix"
+          $extDir = "$env:USERPROFILE\.vscode\extensions\powerquery.vscode-powerquery-sdk-extracted"
+          Expand-Archive -Path $vsix -DestinationPath $extDir -Force
+          $exe = Get-ChildItem -Path "$env:USERPROFILE\.vscode\extensions" -Filter "PQTest.exe" -Recurse | Select -First 1 -ExpandProperty FullName
+          "PQTEST_EXE=$exe" | Out-File -Append -FilePath $env:GITHUB_ENV
+
+      - name: Tier 1 -- parser tests
+        shell: pwsh
+        run: ./tools/forge.ps1 build generic; ./tools/forge.ps1 test parser
+
+      - name: Tier 2 -- integration tests
+        shell: pwsh
+        run: ./tools/forge.ps1 test integration
+
+      - name: Build all connectors
+        shell: pwsh
+        run: ./tools/forge.ps1 build all
+
+      - name: Upload .mez artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mez-files
+          path: dist/**/*.mez
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/**/*.mez
+          generate_release_notes: true
