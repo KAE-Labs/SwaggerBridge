@@ -1,0 +1,30 @@
+{
+  "name":         "Twitch",
+  "kind":         "SwaggerBridge.Twitch",
+  "label":        "Twitch",
+  "buttonText":   "Twitch",
+  "buttonHelp":   "Connect to the Twitch Helix API via OAuth2",
+  "learnMoreUrl": "https://dev.twitch.tv/docs/api/",
+
+  "specUrl":         "https://raw.githubusercontent.com/openapi-directory/openapi-directory/main/APIs/twitch.tv/helix/1.0.0/openapi.yaml",
+  "baseUrlOverride": "https://api.twitch.tv/helix",
+
+  "oauth": {
+    "clientIdFile":     "secrets/twitch_client_id",
+    "clientSecretFile": "secrets/twitch_client_secret",
+    "authorizeUrl":     "https://id.twitch.tv/oauth2/authorize",
+    "tokenUrl":         "https://id.twitch.tv/oauth2/token",
+    "scopes":           [ "user:read:email" ],
+    "redirectUri":      "https://oauth.powerbi.com/views/oauthredirect.html",
+    "usePKCE":          false,
+    "tokenAuthMethod":  "client_secret_post",
+    "testEndpoint":     "/users"
+  },
+
+  "pagination": {
+    "defaultMode": "cursor",
+    "overrides": {}
+  },
+
+  "version": "0.1.0"
+}
