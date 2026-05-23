@@ -1,0 +1,126 @@
+section {{KIND}};
+
+// region: shared-helpers
+
+// region: shared-parser
+
+{{KIND}}.Version = "{{VERSION}}";
+
+client_id     = Text.FromBinary(Extension.Contents("client_id"));
+client_secret = Text.FromBinary(Extension.Contents("client_secret"));
+redirect_uri  = "{{REDIRECT_URI}}";
+windowWidth   = 800;
+windowHeight  = 800;
+
+specUrl       = "{{SPEC_URL}}";
+baseUrlOverride = {{BASE_URL_OVERRIDE_M}};   // either the literal "..." or null
+authorizeUrl  = "{{AUTHORIZE_URL}}";
+tokenUrl      = "{{TOKEN_URL}}";
+scopes        = {{SCOPES_M}};                // M list literal: { "scope1", "scope2" }
+usePKCE       = {{USE_PKCE_M}};              // true or false
+tokenAuthMethod = "{{TOKEN_AUTH_METHOD}}";   // "client_secret_basic" | "client_secret_post"
+testEndpoint  = "{{TEST_ENDPOINT}}";
+
+[DataSource.Kind = "{{KIND}}", Publish = "{{KIND}}.Publish"]
+shared {{KIND}}.Contents = () =>
+    let
+        credential = Extension.CurrentCredential(),
+        headers    = [ Authorization = "Bearer " & credential[access_token] ],
+        specBinary = Web.Contents(specUrl),
+        baseUrl    = if baseUrlOverride <> null then baseUrlOverride
+                     else
+                         let
+                             specRecord = Json.Document(specBinary),
+                             servers = Record.FieldOrDefault(specRecord, "servers", {})
+                         in
+                             if List.Count(servers) > 0 then servers{0}[url] else specUrl,
+        webFn = (url as text, overrides as record) =>
+            let
+                relPath = if Text.StartsWith(url, baseUrl) then Text.RemoveRange(url, 0, Text.Length(baseUrl)) else url
+            in
+                SwaggerBridge.WebContents(baseUrl, relPath, [ Headers = headers, Query = overrides ]),
+        nav = SwaggerBridge.Parse(specBinary, [
+            Headers        = headers,
+            Query          = [],
+            PaginationMode = "auto",
+            MaxPages       = null,
+            SuppressDiagnosticsRow = false,
+            BaseUrlOverride = baseUrl,
+            Web = webFn
+        ])
+    in
+        nav;
+
+{{KIND}} = [
+    TestConnection = (dataSourcePath) => { "{{KIND}}.Contents" },
+    Authentication = [
+        OAuth = [
+            StartLogin  = StartLogin,
+            FinishLogin = FinishLogin,
+            Refresh     = Refresh
+        ]
+    ],
+    Label = Extension.LoadString("DataSourceLabel")
+];
+
+{{KIND}}.Publish = [
+    Beta = true,
+    Category = "Other",
+    ButtonText = { Extension.LoadString("ButtonTitle"), Extension.LoadString("ButtonHelp") },
+    LearnMoreUrl = "{{LEARN_MORE_URL}}"
+];
+
+// OAuth flow — DataWorld pattern (no PKCE) or PKCE pattern. Generator emits one or the other.
+StartLogin = (resourceUrl, state, display) =>
+    let
+        {{PKCE_VERIFIER_BLOCK}}
+        AuthorizeUrl = authorizeUrl & "?" & Uri.BuildQueryString([
+            client_id     = client_id,
+            response_type = "code",
+            state         = state,
+            redirect_uri  = redirect_uri,
+            scope         = Text.Combine(scopes, " ")
+            {{PKCE_AUTHORIZE_FIELDS}}
+        ])
+    in
+        [
+            LoginUri    = AuthorizeUrl,
+            CallbackUri = redirect_uri,
+            WindowHeight = windowHeight,
+            WindowWidth  = windowWidth,
+            Context     = {{PKCE_CONTEXT}}
+        ];
+
+FinishLogin = (context, callbackUri, state) =>
+    let
+        Parts = Uri.Parts(callbackUri)[Query]
+    in
+        TokenMethod(Parts[code], "authorization_code"{{PKCE_TOKEN_ARG}});
+
+TokenMethod = (code, grant_type{{PKCE_PARAM}}) =>
+    let
+        codeOrRefresh = if grant_type = "authorization_code" then [ code = code ] else [ refresh_token = code ],
+        {{PKCE_VERIFIER_FIELD}}
+        baseQuery = codeOrRefresh & [
+            client_id    = client_id,
+            grant_type   = grant_type,
+            redirect_uri = redirect_uri
+        ],
+        query = if tokenAuthMethod = "client_secret_post"
+                then Record.AddField(baseQuery, "client_secret", client_secret)
+                else baseQuery
+                    {{PKCE_QUERY_MERGE}},
+        basicAuth = if tokenAuthMethod = "client_secret_basic"
+                    then [ Authorization = "Basic " & Binary.ToText(Text.ToBinary(client_id & ":" & client_secret), BinaryEncoding.Base64) ]
+                    else [],
+        Response = Web.Contents(tokenUrl, [
+            Content = Text.ToBinary(Uri.BuildQueryString(query)),
+            Headers = [ #"Content-type" = "application/x-www-form-urlencoded", #"Accept" = "application/json" ] & basicAuth
+        ]),
+        Parts = Json.Document(Response)
+    in
+        Parts;
+
+Refresh = (resourceUrl, refresh_token) => TokenMethod(refresh_token, "refresh_token"{{PKCE_REFRESH_ARG}});
+
+{{PKCE_BASE64URL_HELPER}}
