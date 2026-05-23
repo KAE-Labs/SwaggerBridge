@@ -143,3 +143,71 @@ shared Parser.V3._ExtractResponseSchema = (op as record) as record =>
         schema = Record.FieldOrDefault(appJson, "schema", [])
     in
         if schema is record then schema else [];
+
+// Attach an Invoke closure to each descriptor.
+// `context` provides BaseUrl, Web (transport function), PaginationMode, MaxPages, PaginationOverrides.
+// Web has signature: (url as text, overrides as record) -> [Body, Headers]
+// PaginationOverrides (Gap A): record keyed by endpoint Name. If a key exists,
+// its value [Mode, Config] overrides the auto-detected pagination for that endpoint.
+shared Parser.V3.AttachInvoke = (descriptors as list, spec as record, context as record) as list =>
+    List.Transform(descriptors, (d) =>
+        let
+            detection = Pagination.Detect(d, spec),
+            overrideForEp = Record.FieldOrDefault(context[PaginationOverrides], d[Name], null),
+            mode = if overrideForEp <> null then overrideForEp[Mode]
+                   else if context[PaginationMode] = "auto" then detection[Mode]
+                   else context[PaginationMode],
+            configResolved = if overrideForEp <> null then overrideForEp[Config] else detection[Config],
+            fetch = (overrides as record) =>
+                let
+                    url = Parser.V3._BuildUrl(context[BaseUrl], d[Path], overrides, d[Parameters])
+                in
+                    context[Web](url, overrides),
+            pager = Pagination.MakePager(mode, configResolved, fetch),
+            invoke = () => Parser.V3._GeneratePages(pager, context[MaxPages]),
+            withInvoke = Record.AddField(d, "Invoke", invoke),
+            withPagination = Record.AddField(withInvoke, "Pagination",
+                [Mode = mode, Confidence = detection[Confidence], Config = configResolved])
+        in
+            withPagination);
+
+shared Parser.V3._BuildUrl = (baseUrl as text, path as text, overrides as record, parameters as list) as text =>
+    let
+        // Substitute path params from overrides (if present)
+        substituted = List.Accumulate(
+            parameters,
+            path,
+            (acc, p) =>
+                if p[In] = "path" and Record.HasFields(overrides, {p[Name]}) then
+                    Text.Replace(acc, "{" & p[Name] & "}", Text.From(Record.Field(overrides, p[Name])))
+                else acc),
+        // Build query string from query-param overrides
+        queryParams = List.Select(Record.FieldNames(overrides),
+            each List.AnyTrue(List.Transform(parameters, (p) => p[In] = "query" and p[Name] = _))),
+        queryRecord = Record.SelectFields(overrides, queryParams),
+        queryString = if Record.FieldCount(queryRecord) = 0 then "" else "?" & Uri.BuildQueryString(queryRecord),
+        // Use Uri.Combine when baseUrl is absolute; otherwise concatenate (handles tests / relative bases).
+        isAbsolute = Text.StartsWith(baseUrl, "http://") or Text.StartsWith(baseUrl, "https://"),
+        combined = if isAbsolute then
+                       Uri.Combine(baseUrl, substituted)
+                   else
+                       // Trim a trailing slash on base then ensure path starts with "/"
+                       let
+                           baseTrim = if Text.EndsWith(baseUrl, "/") then Text.Start(baseUrl, Text.Length(baseUrl) - 1) else baseUrl,
+                           pathFixed = if Text.StartsWith(substituted, "/") then substituted else "/" & substituted
+                       in
+                           baseTrim & pathFixed
+    in
+        combined & queryString;
+
+shared Parser.V3._GeneratePages = (pager as function, maxPages as nullable number) as table =>
+    let
+        pages = List.Generate(
+            () => [ Page = pager(null), Count = 1 ],
+            (state) => state[Page] <> null and (maxPages = null or state[Count] <= maxPages),
+            (state) => [ Page = pager(state[Page]), Count = state[Count] + 1 ]),
+        actualPages = List.Transform(pages, each _[Page]),
+        nonNullPages = List.Select(actualPages, each _ <> null),
+        combined = if List.IsEmpty(nonNullPages) then #table({}, {}) else Table.Combine(nonNullPages)
+    in
+        combined;
