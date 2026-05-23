@@ -250,7 +250,30 @@ function Invoke-ZipMez {
     $outDir = Split-Path $OutputMez
     New-Item -ItemType Directory -Force -Path $outDir | Out-Null
     if (Test-Path $OutputMez) { Remove-Item $OutputMez -Force }
-    [System.IO.Compression.ZipFile]::CreateFromDirectory($stagingDir, $OutputMez)
+
+    # Use deterministic timestamps (epoch) so the zip hash is stable across runs.
+    # ZipFile::CreateFromDirectory embeds real file mtime, making hashes non-deterministic.
+    Add-Type -AssemblyName System.IO.Compression
+    $epoch = [System.DateTimeOffset]::new(1980, 1, 1, 0, 0, 0, [System.TimeSpan]::Zero)
+    $stream = [System.IO.File]::Open($OutputMez, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+    $archive = [System.IO.Compression.ZipArchive]::new($stream, [System.IO.Compression.ZipArchiveMode]::Create, $false)
+    try {
+        # Sort entries so the zip is also order-stable
+        $files = Get-ChildItem -Path $stagingDir -Recurse -File | Sort-Object FullName
+        foreach ($f in $files) {
+            $entryName = $f.FullName.Substring($stagingDir.Length).TrimStart('\', '/')
+            $entry = $archive.CreateEntry($entryName, [System.IO.Compression.CompressionLevel]::Optimal)
+            $entry.LastWriteTime = $epoch
+            $entryStream = $entry.Open()
+            $srcStream   = [System.IO.File]::OpenRead($f.FullName)
+            $srcStream.CopyTo($entryStream)
+            $srcStream.Dispose()
+            $entryStream.Dispose()
+        }
+    } finally {
+        $archive.Dispose()
+        $stream.Dispose()
+    }
 }
 
 function Get-CommitSha {
