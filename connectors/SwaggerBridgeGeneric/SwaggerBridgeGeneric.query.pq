@@ -1,0 +1,1 @@
+SwaggerBridgeGeneric.Contents()

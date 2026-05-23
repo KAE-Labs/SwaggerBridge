@@ -3,7 +3,7 @@ function Invoke-Build {
     param([string] $Subcommand, [string] $RepoRoot, [string[]] $Rest)
     switch ($Subcommand) {
         "generic" { Build-Generic -RepoRoot $RepoRoot }
-        "oauth"   { throw "Not yet implemented ΓÇö see Phase 12" }
+        "oauth"   { throw "Not yet implemented — see Phase 12" }
         "all"     { Build-Generic -RepoRoot $RepoRoot }   # OAuth iteration added in Phase 12
         default   { throw "Usage: forge.ps1 build [generic|oauth|all]" }
     }
@@ -21,17 +21,42 @@ function Build-Generic {
         -SharedParserDir  (Join-Path $RepoRoot "shared/parser") `
         -SharedHelpersDir (Join-Path $RepoRoot "shared/connector-helpers") `
         -CommitSha        $sha
-    # Build the .mez via the connector's .proj
-    $proj = Join-Path $connectorDir "SwaggerBridgeGeneric.proj"
-    $msbuild = Get-MSBuild
-    & $msbuild $proj /v:minimal /nologo
-    if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE" }
-    # Copy to dist/
-    $outBin = Join-Path $connectorDir "bin/AnyCPU/Debug/SwaggerBridgeGeneric.mez"
-    $dist   = Join-Path $RepoRoot "dist"
-    New-Item -ItemType Directory -Force -Path $dist | Out-Null
-    Copy-Item $outBin -Destination (Join-Path $dist "SwaggerBridgeGeneric.mez") -Force
-    Write-Output ("Built -> " + (Join-Path $dist "SwaggerBridgeGeneric.mez"))
+    # Build the .mez — try MSBuild first, fall back to pure-PowerShell zip
+    $dist = Join-Path $RepoRoot "dist"
+    $mez  = Join-Path $dist "SwaggerBridgeGeneric.mez"
+    $msbuild = Get-MSBuild -ErrorAction SilentlyContinue
+    if ($msbuild) {
+        $proj = Join-Path $connectorDir "SwaggerBridgeGeneric.proj"
+        & $msbuild $proj /v:minimal /nologo
+        if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE" }
+        $outBin = Join-Path $connectorDir "bin/AnyCPU/Debug/SwaggerBridgeGeneric.mez"
+        New-Item -ItemType Directory -Force -Path $dist | Out-Null
+        Copy-Item $outBin -Destination $mez -Force
+    } else {
+        Write-Warning "MSBuild not found — using PowerShell zip fallback (sufficient for dev/CI)."
+        Invoke-ZipMez -ConnectorDir $connectorDir -OutputMez $mez
+    }
+    Write-Output ("Built -> $mez")
+}
+function Invoke-ZipMez {
+    param([string] $ConnectorDir, [string] $OutputMez)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $stagingDir = Join-Path $ConnectorDir "obj\MEZ"
+    if (Test-Path $stagingDir) { Remove-Item $stagingDir -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $stagingDir | Out-Null
+    # MezContent items from the .proj: SwaggerBridgeGeneric.pq + resources.resx
+    $sources = @(
+        (Join-Path $ConnectorDir "SwaggerBridgeGeneric.pq"),
+        (Join-Path $ConnectorDir "resources.resx")
+    )
+    foreach ($src in $sources) {
+        if (-not (Test-Path $src)) { throw "MEZ source not found: $src" }
+        Copy-Item $src -Destination $stagingDir -Force
+    }
+    $outDir = Split-Path $OutputMez
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    if (Test-Path $OutputMez) { Remove-Item $OutputMez -Force }
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($stagingDir, $OutputMez)
 }
 function Get-CommitSha {
     param([string] $RepoRoot)
@@ -50,5 +75,5 @@ function Get-MSBuild {
     foreach ($c in $candidates) { if (Test-Path $c) { return $c } }
     $cmd = Get-Command msbuild.exe -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
-    throw "MSBuild.exe not found. Install Visual Studio (Community) or VS Build Tools 2019/2022."
+    return $null
 }
