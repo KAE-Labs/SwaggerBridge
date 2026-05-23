@@ -7,6 +7,12 @@
   <data name="DataSourceLabel"><value>SwaggerBridge</value></data>
   <data name="ButtonTitle"><value>SwaggerBridge</value></data>
   <data name="ButtonHelp"><value>Connect to any Swagger / OpenAPI URL</value></data>
-  <data name="SwaggerUrlFieldCaption"><value>Swagger / OpenAPI URL</value></data>
-  <data name="SwaggerUrlFieldDescription"><value>URL of the Swagger or OpenAPI document</value></data>
+  <data name="SwaggerUrlCaption"><value>Swagger / OpenAPI URL</value></data>
+  <data name="SwaggerUrlDescription"><value>URL of the Swagger or OpenAPI document</value></data>
+  <data name="PaginationModeCaption"><value>Pagination mode</value></data>
+  <data name="PaginationModeDescription"><value>Override pagination detection (Auto by default)</value></data>
+  <data name="MaxPagesCaption"><value>Max pages per endpoint</value></data>
+  <data name="MaxPagesDescription"><value>Safety cap. Leave empty for no cap.</value></data>
+  <data name="KeyLocationCaption"><value>API key location</value></data>
+  <data name="KeyLocationDescription"><value>Where to send the API key when using Key auth</value></data>
 </root>

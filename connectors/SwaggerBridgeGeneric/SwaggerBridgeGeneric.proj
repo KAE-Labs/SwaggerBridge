@@ -9,6 +9,12 @@
   <ItemGroup>
     <MezContent Include="SwaggerBridgeGeneric.pq" />
     <MezContent Include="resources.resx" />
+    <MezContent Include="icons\SwaggerBridge16.png" />
+    <MezContent Include="icons\SwaggerBridge20.png" />
+    <MezContent Include="icons\SwaggerBridge24.png" />
+    <MezContent Include="icons\SwaggerBridge32.png" />
+    <MezContent Include="icons\SwaggerBridge40.png" />
+    <MezContent Include="icons\SwaggerBridge48.png" />
   </ItemGroup>
   <Target Name="BuildMez" AfterTargets="Build" Inputs="@(MezContent)" Outputs="$(MezOutputPath)">
     <RemoveDir Directories="$(MezIntermediatePath)" />

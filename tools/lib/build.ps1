@@ -44,7 +44,7 @@ function Invoke-ZipMez {
     $stagingDir = Join-Path $ConnectorDir "obj\MEZ"
     if (Test-Path $stagingDir) { Remove-Item $stagingDir -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $stagingDir | Out-Null
-    # MezContent items from the .proj: SwaggerBridgeGeneric.pq + resources.resx
+    # MezContent items from the .proj: SwaggerBridgeGeneric.pq + resources.resx + icons/*.png
     $sources = @(
         (Join-Path $ConnectorDir "SwaggerBridgeGeneric.pq"),
         (Join-Path $ConnectorDir "resources.resx")
@@ -52,6 +52,15 @@ function Invoke-ZipMez {
     foreach ($src in $sources) {
         if (-not (Test-Path $src)) { throw "MEZ source not found: $src" }
         Copy-Item $src -Destination $stagingDir -Force
+    }
+    # Icons go in an icons/ subfolder so Extension.Contents("icons/SwaggerBridge16.png") resolves
+    $iconsSrc = Join-Path $ConnectorDir "icons"
+    if (Test-Path $iconsSrc) {
+        $iconsStaging = Join-Path $stagingDir "icons"
+        New-Item -ItemType Directory -Force -Path $iconsStaging | Out-Null
+        Get-ChildItem -Path $iconsSrc -Filter "*.png" -File | ForEach-Object {
+            Copy-Item $_.FullName -Destination $iconsStaging -Force
+        }
     }
     $outDir = Split-Path $OutputMez
     New-Item -ItemType Directory -Force -Path $outDir | Out-Null
