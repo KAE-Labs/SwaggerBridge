@@ -257,7 +257,8 @@ Parser._ArgumentType = (p as record) as type =>
 
 Parser._Request = (path as text, parameters as list, values as record) as record =>
     let
-        given = List.Select(parameters, each Record.FieldOrDefault(values, Parser._Key(_), null) <> null),
+        // Power BI Desktop passes "" for a text box left blank in the form.
+        given = List.Select(parameters, each not List.Contains({ null, "" }, Record.FieldOrDefault(values, Parser._Key(_), null))),
         value = (p) => Record.Field(values, Parser._Key(p)),
         joined = (p) => let v = value(p) in if v is list then Text.Combine(List.Transform(v, Parser._ToText), ",") else Parser._ToText(v),
         inPlace = (place) => List.Select(given, each [In] = place),

@@ -19,6 +19,8 @@ let
         Fact("header value",                    "7", full[version]),
         Fact("asks for JSON",                   "application/json", full[accept]),
         Fact("optional arguments can be left out", true, Text.EndsWith(echo("1", "b"){0}[rawUrl], "/api/echo/1?kind=b")),
+        // Power BI Desktop passes "" for the text boxes left blank in the form.
+        Fact("blank optional arguments are left out", true, let r = echo("1", "b", null, null, "", "", ""){0} in Text.EndsWith(r[rawUrl], "/api/echo/1?kind=b") and r[version]? = null),
         Fact("missing required argument is named", true, Text.Contains(err(() => echo("1", null)), "kind")),
         Fact("columns absent from the first row are kept", {"id", "extra"}, Table.ColumnNames(call("listSparse"))),
         Fact("a record containing a list stays whole", {"id", "items"}, Table.ColumnNames(call("getOrder"))),

@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - Rows that sit one level further down load as rows, with paging, instead of as a single row. Crossref does this: `{ "message": { "items": [...] } }`.
 - Recognizes `offset` with `rows` as paging parameters.
+- Optional text parameters left blank in Power BI Desktop are left out of the request. They were sent as empty values, which some APIs reject.
 
 ## [0.1.0] - 2026-12-26
 
