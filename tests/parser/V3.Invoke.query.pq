@@ -10,14 +10,14 @@ let
         #"/pets" = { [ id = 1, name = "Rex" ], [ id = 2, name = "Felix" ] },
         #"/pets/1" = [ id = 1, name = "Rex" ]
     ],
-    fakeWeb = (url as text, overrides as record) =>
+    fakeWeb = (url, query, headers) =>
         [
             Body    = Record.FieldOrDefault(fakeBodies, url, null),
             Headers = []
         ],
 
-    enumerated = Parser.V3.Enumerate(spec, diags),
-    descriptors = Parser.V3.AttachInvoke(enumerated[Descriptors], spec, [
+    enumerated = Parser.Enumerate(spec, diags),
+    descriptors = Parser.AttachInvoke(enumerated[Descriptors], spec, [
         BaseUrl = "/",
         Web = fakeWeb,
         PaginationMode = "auto",

@@ -34,21 +34,9 @@ function Build-Generic {
         -SharedParserDir  (Join-Path $RepoRoot "shared/parser") `
         -SharedHelpersDir (Join-Path $RepoRoot "shared/connector-helpers") `
         -CommitSha        $sha
-    # Build the .mez — try MSBuild first, fall back to pure-PowerShell zip
-    $dist = Join-Path $RepoRoot "dist"
-    $mez  = Join-Path $dist "SwaggerBridgeGeneric.mez"
-    $proj = Join-Path $connectorDir "SwaggerBridgeGeneric.proj"
-    $msbuild = Get-MSBuild -ErrorAction SilentlyContinue
-    if ($msbuild) {
-        & $msbuild $proj /v:minimal /nologo
-        if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE" }
-        $outBin = Join-Path $connectorDir "bin/AnyCPU/Debug/SwaggerBridgeGeneric.mez"
-        New-Item -ItemType Directory -Force -Path $dist | Out-Null
-        Copy-Item $outBin -Destination $mez -Force
-    } else {
-        Write-Warning "MSBuild not found — using PowerShell zip fallback (sufficient for dev/CI)."
-        Invoke-ZipMez -ConnectorDir $connectorDir -ProjFile $proj -OutputMez $mez
-    }
+    # One packaging path, so local and CI builds have the same layout.
+    $mez = Join-Path $RepoRoot "dist/SwaggerBridgeGeneric.mez"
+    Invoke-ZipMez -ConnectorDir $connectorDir -ProjFile (Join-Path $connectorDir "SwaggerBridgeGeneric.proj") -OutputMez $mez
     Write-Output ("Built -> $mez")
 }
 
@@ -105,21 +93,8 @@ function Build-OAuth {
         -SharedHelpersDir (Join-Path $RepoRoot "shared/connector-helpers") `
         -CommitSha        $sha
 
-    # Build .mez — try MSBuild first, fall back to pure-PowerShell zip
-    $distOauth = Join-Path $RepoRoot "dist/oauth"
-    New-Item -ItemType Directory -Force -Path $distOauth | Out-Null
-    $finalPath = Join-Path $distOauth ($config.kind + ".mez")
-
-    $msbuild = Get-MSBuild -ErrorAction SilentlyContinue
-    if ($msbuild) {
-        & $msbuild $projPath /v:minimal /nologo
-        if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE" }
-        $outBin = Join-Path $buildDir ("bin/AnyCPU/Debug/" + $config.kind + ".mez")
-        Copy-Item $outBin -Destination $finalPath -Force
-    } else {
-        Write-Warning "MSBuild not found — using PowerShell zip fallback (sufficient for dev/CI)."
-        Invoke-ZipMez -ConnectorDir $buildDir -ProjFile $projPath -OutputMez $finalPath
-    }
+    $finalPath = Join-Path $RepoRoot ("dist/oauth/" + $config.kind + ".mez")
+    Invoke-ZipMez -ConnectorDir $buildDir -ProjFile $projPath -OutputMez $finalPath
 
     # Print summary
     $sha256 = (Get-FileHash $finalPath -Algorithm SHA256).Hash
@@ -239,7 +214,8 @@ function Invoke-ZipMez {
         $relNorm = $rel -replace '/', '\'
         $src = Join-Path $ConnectorDir $relNorm
         if (-not (Test-Path $src)) { throw "MEZ source not found: $src" }
-        $dest = Join-Path $stagingDir $relNorm
+        # Everything sits at the package root, as Extension.Contents expects.
+        $dest = Join-Path $stagingDir (Split-Path -Leaf $relNorm)
         $destDir = Split-Path -Parent $dest
         if ($destDir -and -not (Test-Path $destDir)) {
             New-Item -ItemType Directory -Force -Path $destDir | Out-Null
@@ -281,18 +257,4 @@ function Get-CommitSha {
     $sha = & git -C $RepoRoot rev-parse --short HEAD 2>$null
     if ($LASTEXITCODE -ne 0 -or -not $sha) { return "uncommitted" }
     return $sha.Trim()
-}
-
-function Get-MSBuild {
-    # PQ SDK installs MSBuild via VS Build Tools / VS; try common locations
-    $candidates = @(
-        "$env:ProgramFiles\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe",
-        "$env:ProgramFiles\Microsoft Visual Studio\2022\Professional\MSBuild\Current\Bin\MSBuild.exe",
-        "$env:ProgramFiles\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe",
-        "${env:ProgramFiles(x86)}\Microsoft Visual Studio\2019\BuildTools\MSBuild\Current\Bin\MSBuild.exe"
-    )
-    foreach ($c in $candidates) { if (Test-Path $c) { return $c } }
-    $cmd = Get-Command msbuild.exe -ErrorAction SilentlyContinue
-    if ($cmd) { return $cmd.Source }
-    return $null
 }

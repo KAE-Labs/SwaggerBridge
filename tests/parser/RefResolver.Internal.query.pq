@@ -1,34 +1,22 @@
 let
 // @import-assertions
-
-    spec = [
-        openapi = "3.0.3",
-        paths = [],
+    doc = [
         components = [
             schemas = [
-                Pet  = [ #"type" = "object", properties = [ name = [ #"type" = "text" ] ] ],
-                Wrap = [ #"$ref" = "#/components/schemas/Pet" ]
+                Pet   = [ #"type" = "object" ],
+                Alias = [ #"$ref" = "#/components/schemas/Pet" ],
+                #"a/b c" = [ #"type" = "string" ]
             ]
         ]
     ],
-
-    out      = RefResolver.ResolveAll(spec),
-    resolved = out[Resolved],
-    diags    = out[Diagnostics],
+    ref = (p) => RefResolver.Deref([ #"$ref" = p ], doc, null),
 
     facts = {
-        Fact("Pet resolves to its inline shape",
-             "object",
-             resolved[components][schemas][Pet][#"type"]),
-        Fact("Wrap is dereferenced to Pet shape",
-             "object",
-             resolved[components][schemas][Wrap][#"type"]),
-        Fact("Wrap retains Pet's properties",
-             "text",
-             resolved[components][schemas][Wrap][properties][name][#"type"]),
-        Fact("No diagnostics for valid internal refs",
-             0,
-             List.Count(diags[Entries]))
+        Fact("Follows a ref",                 "object", ref("#/components/schemas/Pet")[Value][#"type"]),
+        Fact("Follows a ref to a ref",        "object", ref("#/components/schemas/Alias")[Value][#"type"]),
+        Fact("Decodes ~1 and %20 in pointers","string", ref("#/components/schemas/a~1b%20c")[Value][#"type"]),
+        Fact("Leaves other nodes alone",      5,        RefResolver.Deref([ x = 5 ], doc, null)[Value][x]),
+        Fact("Nothing reported broken",       null,     ref("#/components/schemas/Pet")[Broken])
     }
 in
     #"Facts.Summarize"(facts)

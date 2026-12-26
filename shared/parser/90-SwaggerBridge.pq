@@ -1,49 +1,36 @@
 // SwaggerBridge — public entry points.
-// All five `shared` identifiers below are surfaced from the assembled connector.
-// Spec §4.1.
+// The `shared` identifiers below are surfaced from the assembled connector.
 
 shared SwaggerBridge.Parse = (spec as binary, options as nullable record) as table =>
+    // DetectVersion throws for anything unsupported.
+    if SwaggerBridge.DetectVersion(spec) <> null then Parser.Parse(spec, SwaggerBridge._WithDefaults(options)) else null;
+
+// Parses the document, with a readable error when it isn't JSON.
+shared SwaggerBridge.ReadSpec = (spec as binary) as record =>
     let
-        opts = SwaggerBridge._WithDefaults(options),
-        version = SwaggerBridge.DetectVersion(spec)
+        attempt = try Json.Document(spec)
     in
-        if version = "2.0" then Parser.V2.Parse(spec, opts)
-        else                    Parser.V3.Parse(spec, opts);
+        if not attempt[HasError] and attempt[Value] is record then attempt[Value]
+        else error Error.Record("SwaggerBridge.SpecNotJson",
+            "That URL didn't return a JSON OpenAPI document. YAML isn't supported; many APIs publish a .json version alongside the .yaml.");
 
 shared SwaggerBridge.DetectVersion = (spec as binary) as text =>
     let
-        doc = Json.Document(spec),
-        swaggerField = Record.FieldOrDefault(doc, "swagger", null),
-        openapiField = Record.FieldOrDefault(doc, "openapi", null),
-        version =
-            if swaggerField = "2.0" then "2.0"
-            else if openapiField <> null and Text.StartsWith(openapiField, "3.0") then "3.0"
-            else if openapiField <> null and Text.StartsWith(openapiField, "3.1") then "3.1"
-            else error [
-                Reason = "SwaggerBridge.SpecInvalid",
-                Message = "Unsupported spec version. SwaggerBridge supports Swagger 2.0 and OpenAPI 3.0 / 3.1.",
-                Detail = [Swagger = swaggerField, OpenApi = openapiField]
-            ]
+        doc = SwaggerBridge.ReadSpec(spec),
+        swagger = Record.FieldOrDefault(doc, "swagger", null),
+        openapi = Text.From(Record.FieldOrDefault(doc, "openapi", ""))
     in
-        version;
+        if swagger = "2.0" then "2.0"
+        else if Text.StartsWith(openapi, "3.0") then "3.0"
+        else if Text.StartsWith(openapi, "3.1") then "3.1"
+        else error [
+            Reason = "SwaggerBridge.SpecInvalid",
+            Message = "Unsupported document. SwaggerBridge reads Swagger 2.0 and OpenAPI 3.0 / 3.1.",
+            Detail = [ Swagger = swagger, OpenApi = openapi ]
+        ];
 
-shared SwaggerBridge.GetServers = (spec as binary) as list =>
-    let
-        doc = Json.Document(spec),
-        version = SwaggerBridge.DetectVersion(spec),
-        urls =
-            if version = "2.0" then
-                let
-                    host     = Record.FieldOrDefault(doc, "host", null),
-                    basePath = Record.FieldOrDefault(doc, "basePath", ""),
-                    schemes  = Record.FieldOrDefault(doc, "schemes", { "https" })
-                in
-                    if host = null then {}
-                    else List.Transform(schemes, each _ & "://" & host & basePath)
-            else
-                List.Transform(Record.FieldOrDefault(doc, "servers", {}), each Record.FieldOrDefault(_, "url", ""))
-    in
-        urls;
+shared SwaggerBridge.GetServers = (spec as binary, optional specUrl as nullable text) as list =>
+    { Parser.BaseUrl(SwaggerBridge.ReadSpec(spec), specUrl) };
 
 shared SwaggerBridge.GetSecuritySchemes = (spec as binary) as record =>
     let

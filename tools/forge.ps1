@@ -11,6 +11,7 @@
   ./tools/forge.ps1 build all
   ./tools/forge.ps1 test parser
   ./tools/forge.ps1 test integration
+  ./tools/forge.ps1 test live
   ./tools/forge.ps1 test all
   ./tools/forge.ps1 new oauth --name stripe
   ./tools/forge.ps1 clean

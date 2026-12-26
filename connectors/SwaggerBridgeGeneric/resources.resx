@@ -15,4 +15,7 @@
   <data name="MaxPagesDescription"><value>Safety cap. Leave empty for no cap.</value></data>
   <data name="KeyLocationCaption"><value>API key location</value></data>
   <data name="KeyLocationDescription"><value>Where to send the API key when using Key auth</value></data>
+  <data name="KeyLabel"><value>API key or token</value></data>
+  <data name="BaseUrlCaption"><value>API base URL</value></data>
+  <data name="BaseUrlDescription"><value>Where the API lives, if the document's server address is missing or wrong</value></data>
 </root>

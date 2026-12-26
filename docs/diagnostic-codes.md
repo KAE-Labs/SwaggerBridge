@@ -17,11 +17,11 @@ The source of truth for the code list is `Diagnostics.KnownCodes` in [shared/par
 | `endpoint.ref-broken` | warning | `$ref` in endpoint response/parameter schema didn't resolve |
 | `endpoint.no-operation-id` | info | Path-derived name used instead of `operationId` |
 | `endpoint.name-collision` | info | Two endpoints generated the same name; suffix added |
-| `endpoint.unknown-method` | warning | Non-GET method ignored (v1 is GET-only) |
+| `endpoint.unknown-method` | info | How many non-GET operations were left out |
 | `endpoint.skipped` | warning | Endpoint couldn't be built into a function |
 | `type.fallback-any` | info | OpenAPI type mapped to `any` |
 | `type.oneof-collapsed` | info | `oneOf` / `anyOf` collapsed to `record` |
-| `pagination.medium-confidence` | warning | Medium-confidence detection applied (see spec §6.1) |
-| `pagination.ambiguous` | warning | Endpoint will error on invocation due to unclear pagination |
+| `pagination.medium-confidence` | warning | Reserved; not currently emitted |
+| `pagination.ambiguous` | warning | Endpoint accepts both page and cursor parameters, so it needs a Pagination mode |
 | `pagination.invocation-failed` | throws | Endpoint with ambiguous pagination was invoked |
 | `ref.external-fetch-failed` | warning | External `$ref` HTTP fetch failed |

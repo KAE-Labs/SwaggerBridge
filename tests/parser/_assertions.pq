@@ -25,8 +25,12 @@ Fact = (_subject as text, _expected, _actual) as record =>
 Facts = (_subject as text, _predicates as list) =>
     List.Transform(_predicates, each Fact(_subject, _{0}, _{1})),
 
-#"Facts.Summarize" = (_facts as list) as table =>
+#"Facts.Summarize" = (_rawFacts as list) as table =>
     [
+        // Arguments are evaluated before Fact runs, so a throwing call surfaces here.
+        _facts = List.Transform(List.Positions(_rawFacts), (i) =>
+            let f = try _rawFacts{i} in
+                if f[HasError] then [ Result = "Failure", Notes = "Fact number " & Text.From(i + 1), Details = f[Error][Message] ] else f[Value]),
         Fact.CountSuccesses = (count, i) =>
             [
                 result = try i[Result],

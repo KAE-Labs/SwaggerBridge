@@ -1,5 +1,4 @@
 // Auth — resolves auth style and builds request headers/query for Connector A.
-// Spec §5.1 table is the source of truth.
 //
 // Surface API:
 //   Auth.ResolveStyle(keyLocation, spec, credential) -> [Mode, HeaderName?, QueryName?]

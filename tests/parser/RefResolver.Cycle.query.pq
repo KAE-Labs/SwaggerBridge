@@ -1,28 +1,26 @@
 let
 // @import-assertions
-
+    // Schemas that contain themselves are normal (a category with a parent category).
+    // A ref that only points back to itself is a mistake in the document.
     spec = [
         openapi = "3.0.3",
-        paths = [],
-        components = [
-            schemas = [
-                A = [ #"type" = "object", properties = [ b = [ #"$ref" = "#/components/schemas/B" ] ] ],
-                B = [ #"type" = "object", properties = [ a = [ #"$ref" = "#/components/schemas/A" ] ] ]
-            ]
-        ]
+        paths = [
+            #"/tree" = [ get = [ operationId = "listTree", responses = [ #"200" = [ content = [
+                #"application/json" = [ schema = [ #"$ref" = "#/components/schemas/Node" ] ] ] ] ] ] ]
+        ],
+        components = [ schemas = [
+            Node = [ #"type" = "object", properties = [ parent = [ #"$ref" = "#/components/schemas/Node" ] ] ],
+            Loop = [ #"$ref" = "#/components/schemas/Loop" ]
+        ] ]
     ],
-
-    out = RefResolver.ResolveAll(spec),
-    aResolved = out[Resolved][components][schemas][A],
-    bInsideA  = aResolved[properties][b],
-    aInsideBInsideA = bInsideA[properties][a],
+    out = Parser.Enumerate(spec, Diagnostics.New()),
+    schema = out[Descriptors]{0}[ResponseSchema],
 
     facts = {
-        Fact("A is an object",                 "object", aResolved[#"type"]),
-        Fact("A.b dereferences to B (object)", "object", bInsideA[#"type"]),
-        Fact("A.b.a hits the cycle and becomes record placeholder",
-             "record",
-             aInsideBInsideA[#"type"])
+        Fact("Recursive schema resolves",       "object", schema[#"type"]),
+        Fact("Its child resolves one level",    "object", schema[properties][parent][#"type"]),
+        Fact("Self-referencing ref is broken",  "#/components/schemas/Loop",
+             RefResolver.Deref([ #"$ref" = "#/components/schemas/Loop" ], spec, null)[Broken])
     }
 in
     #"Facts.Summarize"(facts)

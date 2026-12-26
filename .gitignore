@@ -27,3 +27,11 @@ Thumbs.db
 # local secrets / editor cruft (sweep 2026-07-04)
 .claude/settings.local.json
 ._*
+
+# local tooling state
+ruvector.db
+.remember/
+.fablize/
+.claude-flow/
+CLAUDE.md
+docs/superpowers/

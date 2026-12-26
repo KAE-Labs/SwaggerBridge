@@ -1,30 +1,15 @@
-# Tier 2 integration tests
+# Integration tests
 
-Live-network tests against real APIs. Run manually with `./tools/forge.ps1 test integration` or via the nightly GitHub Action.
+These run the built connector against a mock API (`tests/mock/server.mjs`), which the test runner starts and stops on port 8099.
 
-## Pre-requisites
+```powershell
+./tools/forge.ps1 build generic
+./tools/forge.ps1 test integration
+```
 
-1. Build the generic connector: `./tools/forge.ps1 build generic`
-2. Set Anonymous credentials for the Swagger URLs being tested. Example:
+Header comments tell the runner what a test needs:
 
-   ```powershell
-   $cred = & $env:PQTEST_EXE credential-template -e dist/SwaggerBridgeGeneric.mez `
-     -q tests/integration/Petstore.Live.query.pq --prettyPrint --authenticationKind Anonymous
-   $cred | Out-File -FilePath petstore_cred.json -Encoding utf8
-   Get-Content petstore_cred.json | & $env:PQTEST_EXE set-credential `
-     -e dist/SwaggerBridgeGeneric.mez -q tests/integration/Petstore.Live.query.pq
-   ```
+- `// credential: <Anonymous|Key|UsernamePassword> <url>` sets a credential for everything under that URL. It goes into a temporary file, not your own credential store.
+- `// expect-error: <text>` marks a test that should fail with a message containing that text.
 
-3. For OAuth connectors, complete the OAuth flow once via PQ SDK VS Code extension; pqtest will reuse the stored token until expiry.
-
-## Files
-
-| File | API | Auth | Notes |
-|---|---|---|---|
-| `Petstore.Live.query.pq` | petstore3.swagger.io | Anonymous | Smoke for v3 + auto-pagination |
-
-Add new tests as needed when integrating a new OAuth API.
-
-## Fixture policy
-
-Tier 1 tests use **inline M-record fixtures** for most cases (small, focused, no JSON-vs-test drift). Fixtures-as-files are reserved for specs that test the JSON-parsing path itself (`v2/petstore-minimal.json`, `v3/petstore-minimal.json`, `v3.1/sample.yaml.json`). The full file-fixture set named in spec §9.2 will be backfilled lazily as real-world failures demand them.
+To cover a new API behavior, add an endpoint to the mock and a `Fact` here. `tests/live/` holds the few checks that call real public APIs.

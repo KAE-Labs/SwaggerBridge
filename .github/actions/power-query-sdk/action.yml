@@ -1,0 +1,18 @@
+name: Power Query SDK
+description: Downloads Microsoft's Power Query SDK tools from NuGet and sets PQTEST_EXE.
+inputs:
+  version:
+    description: Microsoft.PowerQuery.SdkTools version
+    default: "2.160.2"
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      run: |
+        $ProgressPreference = "SilentlyContinue"
+        $dir = Join-Path $env:RUNNER_TEMP "pqsdk"
+        Invoke-WebRequest "https://www.nuget.org/api/v2/package/Microsoft.PowerQuery.SdkTools/${{ inputs.version }}" -OutFile "$dir.zip"
+        Expand-Archive "$dir.zip" -DestinationPath $dir
+        $exe = Join-Path $dir "tools/PQTest.exe"
+        if (-not (Test-Path $exe)) { throw "PQTest.exe isn't in the package" }
+        "PQTEST_EXE=$exe" | Out-File -Append $env:GITHUB_ENV

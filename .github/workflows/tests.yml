@@ -1,0 +1,26 @@
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/power-query-sdk
+      - name: Build
+        shell: pwsh
+        run: ./tools/forge.ps1 build generic
+      - name: Unit tests
+        shell: pwsh
+        run: ./tools/forge.ps1 test parser
+      - name: Integration tests (mock API)
+        shell: pwsh
+        run: ./tools/forge.ps1 test integration

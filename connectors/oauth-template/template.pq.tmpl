@@ -26,30 +26,13 @@ shared {{KIND}}.Contents = () =>
     let
         credential = Extension.CurrentCredential(),
         headers    = [ Authorization = "Bearer " & credential[access_token] ],
-        specBinary = Web.Contents(specUrl),
-        baseUrl    = if baseUrlOverride <> null then baseUrlOverride
-                     else
-                         let
-                             specRecord = Json.Document(specBinary),
-                             servers = Record.FieldOrDefault(specRecord, "servers", {})
-                         in
-                             if List.Count(servers) > 0 then servers{0}[url] else specUrl,
-        webFn = (url as text, overrides as record) =>
-            let
-                relPath = if Text.StartsWith(url, baseUrl) then Text.RemoveRange(url, 0, Text.Length(baseUrl)) else url
-            in
-                SwaggerBridge.WebContents(baseUrl, relPath, [ Headers = headers, Query = overrides ]),
-        nav = SwaggerBridge.Parse(specBinary, [
-            Headers        = headers,
-            Query          = [],
-            PaginationMode = "auto",
-            MaxPages       = null,
-            SuppressDiagnosticsRow = false,
-            BaseUrlOverride = baseUrl,
-            Web = webFn
-        ])
+        specBinary = SwaggerBridge.FetchSpec(specUrl, [])
     in
-        nav;
+        SwaggerBridge.Parse(specBinary, [
+            Headers         = headers,
+            BaseUrlOverride = baseUrlOverride,
+            SpecUrl         = specUrl
+        ]);
 
 {{KIND}} = [
     TestConnection = (dataSourcePath) => { "{{KIND}}.Contents" },

@@ -1,25 +1,23 @@
 let
 // @import-assertions
-
     spec = [
         openapi = "3.0.3",
-        paths = [],
-        components = [
-            schemas = [
-                Wrap = [ #"$ref" = "#/components/schemas/DoesNotExist" ]
-            ]
+        paths = [
+            #"/x" = [ get = [
+                operationId = "listX",
+                parameters = { [ #"$ref" = "#/components/parameters/Missing" ] },
+                responses = [ #"200" = [ #"$ref" = "#/components/responses/AlsoMissing" ] ]
+            ] ]
         ]
     ],
-
-    out = RefResolver.ResolveAll(spec),
+    out = Parser.Enumerate(spec, Diagnostics.New()),
+    entries = out[Diagnostics][Entries],
 
     facts = {
-        Fact("Broken ref emits 1 diagnostic", 1, List.Count(out[Diagnostics][Entries])),
-        Fact("Code is endpoint.ref-broken",   "endpoint.ref-broken", out[Diagnostics][Entries]{0}[Code]),
-        Fact("Severity is warning",           "warning",             out[Diagnostics][Entries]{0}[Severity]),
-        Fact("Wrap becomes #type=any placeholder",
-             "any",
-             out[Resolved][components][schemas][Wrap][#"type"])
+        Fact("The endpoint is still listed",  1, List.Count(out[Descriptors])),
+        Fact("Each broken ref is reported",   2, List.Count(entries)),
+        Fact("Code is endpoint.ref-broken",   "endpoint.ref-broken", entries{0}[Code]),
+        Fact("Severity is warning",           "warning", entries{0}[Severity])
     }
 in
     #"Facts.Summarize"(facts)

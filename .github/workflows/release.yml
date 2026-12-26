@@ -1,44 +1,34 @@
+# Publishes the generic connector. OAuth connectors are never attached: each one
+# contains its client secret, so they are for personal use only.
 name: release
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
+
+permissions:
+  contents: write
 
 jobs:
-  build-sign-publish:
+  release:
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Power Query SDK
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/power-query-sdk
+      - name: Build
         shell: pwsh
-        run: |
-          $vsix = ".references/DataConnectors/PowerQuerySdk.vsix"
-          $extDir = "$env:USERPROFILE\.vscode\extensions\powerquery.vscode-powerquery-sdk-extracted"
-          Expand-Archive -Path $vsix -DestinationPath $extDir -Force
-          $exe = Get-ChildItem -Path "$env:USERPROFILE\.vscode\extensions" -Filter "PQTest.exe" -Recurse | Select -First 1 -ExpandProperty FullName
-          "PQTEST_EXE=$exe" | Out-File -Append -FilePath $env:GITHUB_ENV
-
-      - name: Tier 1 -- parser tests
+        run: ./tools/forge.ps1 build generic
+      - name: Unit tests
         shell: pwsh
-        run: ./tools/forge.ps1 build generic; ./tools/forge.ps1 test parser
-
-      - name: Tier 2 -- integration tests
+        run: ./tools/forge.ps1 test parser
+      - name: Integration tests
         shell: pwsh
         run: ./tools/forge.ps1 test integration
-
-      - name: Build all connectors
-        shell: pwsh
-        run: ./tools/forge.ps1 build all
-
-      - name: Upload .mez artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: mez-files
-          path: dist/**/*.mez
-
       - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/**/*.mez
-          generate_release_notes: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $hash = (Get-FileHash dist/SwaggerBridgeGeneric.mez -Algorithm SHA256).Hash.ToLower()
+          "$hash  SwaggerBridgeGeneric.mez" | Out-File dist/SHA256SUMS.txt -Encoding ascii
+          gh release create $env:GITHUB_REF_NAME dist/SwaggerBridgeGeneric.mez dist/SHA256SUMS.txt --title $env:GITHUB_REF_NAME --generate-notes

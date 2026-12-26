@@ -1,5 +1,7 @@
 # Adding a new OAuth-backed connector
 
+> **Personal use only.** The client secret is packed inside the built `.mez`, where anyone who has the file can read it. Don't share or publish these builds. They aren't part of SwaggerBridge releases.
+
 The generator pattern means there's no fork to maintain -- you author one JSON file. Steps:
 
 1. **Scaffold the config:**
@@ -25,13 +27,11 @@ The generator pattern means there's no fork to maintain -- you author one JSON f
 
 6. **Smoke-test in Power BI Desktop** (see `tests/smoke-checklist.md`). Connect, run a query, refresh.
 
-7. **Add a tier 2 test** under `tests/integration/` if you want CI to keep watching this connector.
-
-8. **Commit:** the config goes into git; the secrets stay local (gitignored).
+7. **Commit:** the config goes into git; the secrets stay local (gitignored).
 
 ## Why there's no fork
 
-Per spec section 1: a single shared parser is inlined into every connector at build time. When the parser changes, every connector picks up the change on the next `forge build all` -- no per-fork merge.
+A single shared parser is inlined into every connector at build time. When the parser changes, every connector picks up the change on the next `forge build all` -- no per-fork merge.
 
 ## Spec quirks worth knowing
 

@@ -1,204 +1,220 @@
-// Pagination — detection ladder + factory.
-// Surface API:
-//   Pagination.Detect(endpoint, spec)              -> [Mode, Confidence, Config]
-//   Pagination.MakePager(mode, config, fetch)      -> function suitable for Table.GenerateByPage
-//   Pagination.Modes                               -> list of supported mode strings
+// Pagination — works out how an endpoint pages, then walks the pages.
 //
-// Detection signal hierarchy (high -> medium -> low) per spec §6.1.
+// Surface API:
+//   Pagination.Detect(endpoint, spec)         -> [Mode, Confidence, Config]   from the OpenAPI document
+//   Pagination.ConfigFor(mode, endpoint)      -> [Mode, Confidence, Config]   for a mode the user picked
+//   Pagination.MakePager(mode, config, fetch) -> (previous) => table | null
+//   Pagination.PositionParams(config)         -> list of parameter names the pager controls
+//
+// fetch is (query as record, url as nullable text) => [Body, Headers]. url is null for the
+// endpoint itself, or the next-page URL the API supplied.
+//
+// Modes: page, offset, cursor, link (only follow links the API supplies), none (one request).
+// In every mode except none, a next link in the response wins over counting: it is the API
+// stating where the next page is.
 
 shared Pagination.Modes = { "page", "offset", "cursor", "link", "none" };
 
-shared Pagination.PageParamPairs   = { {"page", "per_page"}, {"page", "page_size"}, {"page", "limit"} };
-shared Pagination.OffsetParamPairs = { {"offset", "limit"}, {"skip", "take"} };
-shared Pagination.CursorParamNames = { "cursor", "after", "before", "pageToken", "next_token", "starting_after" };
-shared Pagination.CursorRespFields = { "next_cursor", "next_page_token", "has_more", "next" };
+shared Pagination.PageParamPairs   = { {"page", "per_page"}, {"page", "page_size"}, {"page", "pageSize"}, {"page", "limit"}, {"page", "size"} };
+shared Pagination.OffsetParamPairs = { {"offset", "limit"}, {"skip", "take"}, {"skip", "limit"} };
+shared Pagination.CursorParamNames = { "cursor", "after", "pageToken", "page_token", "next_token", "nextToken", "starting_after" };
+shared Pagination.CursorRespFields = { "next_cursor", "nextCursor", "next_page_token", "nextPageToken", "next_token", "nextToken", "has_more", "next" };
+shared Pagination.DefaultPageSize  = 50;
+shared Pagination.MaxPageSize      = 100;
+
+// Fields that commonly wrap the rows, and the objects that commonly wrap the paging details.
+Pagination._RowFields     = { "data", "items", "results", "records", "value", "values", "entries", "features" };
+Pagination._CountFields   = { "total_count", "totalCount", "total", "count" };
+Pagination._DetailObjects = { "meta", "metadata", "paging", "pagination", "response_metadata", "page_info", "pageInfo", "cursors" };
+Pagination._NextFields    = { "@odata.nextLink", "nextLink", "next_page_url", "next_url", "next" };
 
 shared Pagination.Detect = (endpoint as record, spec as record) as record =>
     let
-        paramNames = List.Transform(endpoint[Parameters], each [Name]),
-        respIsArray = Record.FieldOrDefault(endpoint[ResponseSchema], "type", null) = "array",
+        schema = endpoint[ResponseSchema],
+        properties = Record.FieldOrDefault(schema, "properties", []),
+        fieldNames = if properties is record then Record.FieldNames(properties) else {},
+        isListField = (n) => let p = Record.Field(properties, n) in p is record and Record.FieldOrDefault(p, "type", null) = "array",
+        returnsRows = Record.FieldOrDefault(schema, "type", null) = "array"
+                   or Pagination._RowField(fieldNames, isListField) <> null,
 
-        // High-confidence: page param pair + array response
-        pagePair = List.First(
-            List.Select(Pagination.PageParamPairs,
-                each List.Contains(paramNames, _{0}) and List.Contains(paramNames, _{1})),
-            null),
-
-        // High-confidence: offset param pair + array response
-        offsetPair = List.First(
-            List.Select(Pagination.OffsetParamPairs,
-                each List.Contains(paramNames, _{0}) and List.Contains(paramNames, _{1})),
-            null),
-
-        // Cursor: cursor-shaped param + matching response field
-        cursorParam = List.First(List.Select(Pagination.CursorParamNames, each List.Contains(paramNames, _)), null),
-        responseFieldNames =
-            if Record.FieldOrDefault(endpoint[ResponseSchema], "properties", null) <> null then
-                Record.FieldNames(endpoint[ResponseSchema][properties])
-            else
-                {},
-        cursorRespField = List.First(
-            List.Select(Pagination.CursorRespFields, each List.Contains(responseFieldNames, _)),
-            null),
-
-        // Link header (declared via vendor extension)
-        hasLinkExt = Record.HasFields(spec, {"x-link-pagination"})
-                  or Record.HasFields(endpoint, {"x-link-pagination"}),
-
-        result =
-            if hasLinkExt then
-                [ Mode = "link", Confidence = "high", Config = [] ]
-            else if pagePair <> null and respIsArray then
-                [ Mode = "page", Confidence = "high",
-                  Config = [ Param = pagePair{0}, SizeParam = pagePair{1}, PageSize = 50 ] ]
-            else if offsetPair <> null and respIsArray then
-                [ Mode = "offset", Confidence = "high",
-                  Config = [ OffsetParam = offsetPair{0}, LimitParam = offsetPair{1}, PageSize = 50 ] ]
-            else if cursorParam <> null and cursorRespField <> null then
-                [ Mode = "cursor", Confidence = "high",
-                  Config = [ CursorParam = cursorParam, CursorField = cursorRespField ] ]
-            // Conflict: both page and cursor signals — check before medium-cursor so this
-            // isn't masked by the medium-cursor branch (which would fire on any cursor param).
-            else if pagePair <> null and cursorParam <> null then
-                [ Mode = "ambiguous", Confidence = "low",
-                  Config = [ Seen = { "page-pair", "cursor-param" } ] ]
-            // Medium: cursor param without matching response field (and no page-pair conflict)
-            else if cursorParam <> null and cursorRespField = null then
-                [ Mode = "cursor", Confidence = "medium",
-                  Config = [ CursorParam = cursorParam, CursorField = "next" ] ]
-            // Medium: response has 'next' but no matching request param
-            else if List.Contains(responseFieldNames, "next") and cursorParam = null then
-                [ Mode = "cursor", Confidence = "medium",
-                  Config = [ CursorParam = "cursor", CursorField = "next" ] ]
-            else
-                [ Mode = "none", Confidence = "high", Config = [] ]
+        page   = Pagination.ConfigFor("page", endpoint),
+        offset = Pagination.ConfigFor("offset", endpoint),
+        cursor = Pagination.ConfigFor("cursor", endpoint),
+        hasLinkExt = Record.HasFields(spec, {"x-link-pagination"}) or Record.HasFields(endpoint, {"x-link-pagination"}),
+        cursorField = List.First(List.Select(Pagination.CursorRespFields, each List.Contains(fieldNames, _)), null)
     in
-        result;
+        if hasLinkExt then [ Mode = "link", Confidence = "high", Config = [] ]
+        else if page[Mode] = "page" and returnsRows then page
+        else if offset[Mode] = "offset" and returnsRows then offset
+        else if cursor[Mode] = "cursor" and cursorField <> null then
+            cursor & [ Config = cursor[Config] & [ CursorField = cursorField ] ]
+        // Checked before the medium-confidence cursor, which would otherwise hide the conflict.
+        else if page[Mode] = "page" and cursor[Mode] = "cursor" then
+            [ Mode = "ambiguous", Confidence = "low", Config = [ Seen = { "page-pair", "cursor-param" } ] ]
+        else if cursor[Mode] = "cursor" then cursor & [ Confidence = "medium" ]
+        else if List.Contains(fieldNames, "next") then [ Mode = "link", Confidence = "medium", Config = [] ]
+        else [ Mode = "none", Confidence = "high", Config = [] ];
 
-// Factory: returns a getNextPage(previous) suitable for Table.GenerateByPage.
-// 'fetch' is a function: (urlOverrides as record) -> [Body, Headers] where Body is the parsed JSON record.
+// The connector's paging choice applies to every endpoint, and most APIs have some that don't
+// page. An endpoint without the parameters a mode needs gets a single request.
+shared Pagination.ConfigFor = (mode as text, endpoint as record) as record =>
+    let
+        parameters = endpoint[Parameters],
+        names = List.Transform(parameters, each [Name]),
+        has = (pair) => List.Contains(names, pair{0}) and List.Contains(names, pair{1}),
+        pair = List.First(List.Select(if mode = "page" then Pagination.PageParamPairs else Pagination.OffsetParamPairs, has), null),
+        cursorParam = List.First(List.Select(Pagination.CursorParamNames, each List.Contains(names, _)), null),
+        param = (n) => List.First(List.Select(parameters, each [Name] = n)),
+        maximum = Record.FieldOrDefault(param(pair{1}), "Maximum", null),
+        size = if maximum is number then List.Min({ maximum, Pagination.MaxPageSize }) else Pagination.DefaultPageSize,
+        zeroBased = Record.FieldOrDefault(param(pair{0}), "Default", null) = 0,
+        result = (config) => [ Mode = mode, Confidence = "high", Config = config ]
+    in
+        if mode = "page" and pair <> null then
+            result([ Param = pair{0}, SizeParam = pair{1}, PageSize = size, Start = if zeroBased then 0 else 1 ])
+        else if mode = "offset" and pair <> null then
+            result([ OffsetParam = pair{0}, LimitParam = pair{1}, PageSize = size ])
+        else if mode = "cursor" and cursorParam <> null then
+            result([ CursorParam = cursorParam, CursorField = null ])
+        else if mode = "link" then result([])
+        else [ Mode = "none", Confidence = "high", Config = [] ];
+
+shared Pagination.PositionParams = (config as record) as list =>
+    List.RemoveNulls(List.Transform({ "Param", "OffsetParam", "CursorParam" }, each Record.FieldOrDefault(config, _, null)));
+
 shared Pagination.MakePager = (mode as text, config as record, fetch as function) as function =>
-    if mode = "none" then
-        (previous) => if previous = null then Pagination._OneShot(fetch) else null
-    else if mode = "page" then
-        Pagination._PagerForPage(config, fetch)
-    else if mode = "offset" then
-        Pagination._PagerForOffset(config, fetch)
-    else if mode = "cursor" then
-        Pagination._PagerForCursor(config, fetch)
-    else if mode = "link" then
-        Pagination._PagerForLink(config, fetch)
-    else if mode = "ambiguous" then
+    if mode = "ambiguous" then
         (previous) => error [
             Reason = "SwaggerBridge.PaginationAmbiguous",
-            Message = "Pagination is ambiguous for this endpoint. Override via PaginationOverrides.",
+            Message = "This endpoint accepts both page and cursor parameters. Choose a Pagination mode when connecting.",
             Detail = config
         ]
-    else
-        error "Pagination.MakePager: unknown mode " & mode;
+    else if not List.Contains(Pagination.Modes, mode) then
+        error "Pagination.MakePager: unknown mode " & mode
+    else (previous) =>
+        let
+            isFirst = previous = null,
+            state = if isFirst then [ Query = Pagination._FirstQuery(mode, config), Url = null, Seen = 0, PageRows = null, Rows = null ]
+                    else Value.Metadata(previous)[Next],
+            attempt = try fetch(state[Query], state[Url]),
+            // Counting past the last page is a 404 on some APIs. That is the end, not a failure.
+            pastEnd = attempt[HasError] and not isFirst and state[Url] = null
+                  and (try attempt[Error][Detail][Status] otherwise null) = 404,
+            page = if attempt[HasError] then error attempt[Error] else attempt[Value],
+            rows = Pagination._Rows(page[Body]),
+            // An API that ignores the paging parameters returns the same page forever.
+            repeated = not isFirst and rows = state[Rows],
+            next = Pagination._Next(mode, config, page, rows, state)
+        in
+            if state = null or pastEnd or repeated then null
+            else Pagination._ToTable(rows) meta [ Next = next ];
 
-shared Pagination._OneShot = (fetch as function) =>
+Pagination._FirstQuery = (mode as text, config as record) as record =>
+    if mode = "page" then Record.FromList({ config[Start]? ?? 1, config[PageSize] }, { config[Param], config[SizeParam] })
+    else if mode = "offset" then Record.FromList({ 0, config[PageSize] }, { config[OffsetParam], config[LimitParam] })
+    else [];
+
+// Where the next page is, or null when this is the last one.
+Pagination._Next = (mode as text, config as record, page as record, rows as list, state as record) as nullable record =>
     let
-        page = fetch([]),
+        count = List.Count(rows),
+        seen = state[Seen] + count,
         body = page[Body],
-        rows = if body is record and Record.HasFields(body, {"data"}) then body[data]
-               else if body is list then body
-               else { body }
+        go = (query, url) => [ Query = query, Url = url, Seen = seen, PageRows = state[PageRows] ?? count, Rows = rows ],
+        link = Pagination._LinkHeader(page[Headers]),
+        bodyNext = Pagination._BodyNext(body),
+        // The API may cap the page size below what was asked for, so a page only counts as
+        // short compared with the first page, not with the requested size.
+        isShort = count = 0 or (state[PageRows] <> null and count < state[PageRows]),
+        position = if mode = "page" then config[Param] else config[OffsetParam],
+        advance = if mode = "page" then Record.Field(state[Query], position) + 1 else seen,
+        cursor = Pagination._Cursor(config, body, rows)
     in
-        Table.FromRecords(rows) meta [NextLink = null];
+        if mode = "none" then null
+        else if link[Next] <> null then go([], link[Next])
+        else if link[IsPaged] then null
+        else if bodyNext[Url] <> null then go([], bodyNext[Url])
+        else if bodyNext[IsLast] then null
+        else if mode = "page" or mode = "offset" then
+            if isShort then null else go(Record.TransformFields(state[Query], { position, each advance }), null)
+        else if mode = "cursor" and cursor <> null then go(Record.FromList({ cursor }, { config[CursorParam] }), null)
+        else null;
 
-shared Pagination._PagerForPage = (config as record, fetch as function) =>
-    (previous) =>
-        let
-            pageNumber = if previous = null then 1 else Value.Metadata(previous)[NextPage]?,
-            stop = pageNumber = null,
-            result = if stop then null else
-                let
-                    overrides = Record.AddField(Record.AddField([], config[Param], pageNumber), config[SizeParam], config[PageSize]),
-                    page = fetch(overrides),
-                    body = page[Body],
-                    rows = if body is list then body
-                           else if body is record and Record.HasFields(body, {"data"}) then body[data]
-                           else if body is record and Record.HasFields(body, {"items"}) then body[items]
-                           else { body },
-                    hasMore = List.Count(rows) >= config[PageSize],
-                    next = if hasMore then pageNumber + 1 else null
-                in
-                    Table.FromRecords(rows) meta [NextPage = next]
-        in
-            result;
-
-shared Pagination._PagerForOffset = (config as record, fetch as function) =>
-    (previous) =>
-        let
-            offset = if previous = null then 0 else Value.Metadata(previous)[NextOffset]?,
-            stop = offset = null,
-            result = if stop then null else
-                let
-                    overrides = Record.AddField(Record.AddField([], config[OffsetParam], offset), config[LimitParam], config[PageSize]),
-                    page = fetch(overrides),
-                    body = page[Body],
-                    rows = if body is list then body
-                           else if body is record and Record.HasFields(body, {"data"}) then body[data]
-                           else { body },
-                    hasMore = List.Count(rows) >= config[PageSize],
-                    next = if hasMore then offset + config[PageSize] else null
-                in
-                    Table.FromRecords(rows) meta [NextOffset = next]
-        in
-            result;
-
-shared Pagination._PagerForCursor = (config as record, fetch as function) =>
-    (previous) =>
-        let
-            cursor = if previous = null then null else Value.Metadata(previous)[NextCursor]?,
-            firstPage = previous = null,
-            stop = (not firstPage) and (cursor = null),
-            result = if stop then null else
-                let
-                    overrides = if cursor <> null then Record.AddField([], config[CursorParam], cursor) else [],
-                    page = fetch(overrides),
-                    body = page[Body],
-                    rows = if body is record and Record.HasFields(body, {"data"}) then body[data]
-                           else if body is list then body
-                           else { body },
-                    next = if body is record then Record.FieldOrDefault(body, config[CursorField], null) else null
-                in
-                    Table.FromRecords(rows) meta [NextCursor = next]
-        in
-            result;
-
-shared Pagination._PagerForLink = (config as record, fetch as function) =>
-    (previous) =>
-        let
-            nextUrl = if previous = null then "" else Value.Metadata(previous)[NextUrl]?,
-            firstPage = previous = null,
-            stop = (not firstPage) and (nextUrl = null),
-            result = if stop then null else
-                let
-                    page = fetch([]),         // first request uses base URL; subsequent uses NextUrl via fetch context
-                    body = page[Body],
-                    headers = page[Headers],
-                    rows = if body is list then body else { body },
-                    linkHeader = Record.FieldOrDefault(headers, "Link", ""),
-                    next = Pagination._ParseLinkHeaderNext(linkHeader)
-                in
-                    Table.FromRecords(rows) meta [NextUrl = next]
-        in
-            result;
-
-shared Pagination._ParseLinkHeaderNext = (linkHeader as text) as nullable text =>
-    // Parses RFC 5988 Link header. Returns the URL of rel="next" if present.
+Pagination._Cursor = (config as record, body as any, rows as list) as any =>
     let
-        entries = Text.Split(linkHeader, ","),
-        next = List.First(List.Select(entries, each Text.Contains(_, "rel=""next""")), null)
+        named = config[CursorField],
+        found = Pagination._Find(body, if named = null then Pagination.CursorRespFields else { named }),
+        last = List.Last(rows)
     in
-        if next = null then null
-        else
-            let
-                trimmed = Text.Trim(next),
-                lt = Text.PositionOf(trimmed, "<"),
-                gt = Text.PositionOf(trimmed, ">")
-            in
-                if lt = -1 or gt = -1 then null
-                else Text.Range(trimmed, lt + 1, gt - lt - 1);
+        // Stripe style: has_more says whether to continue, and the last id is the cursor.
+        if found = true then (if last is record then Record.FieldOrDefault(last, "id", null) else null)
+        else if found = false or found = "" then null
+        else if found is text or found is number then found
+        else null;
+
+// First non-null value among the named fields, at the top level or inside a paging object.
+Pagination._Find = (body as any, names as list) as any =>
+    let
+        pick = (r) => List.First(List.RemoveNulls(List.Transform(names, each Record.FieldOrDefault(r, _, null))), null),
+        nested = List.Select(List.Transform(Pagination._DetailObjects, each Record.FieldOrDefault(body, _, null)), each _ is record)
+    in
+        if not (body is record) then null
+        else pick(body) ?? List.First(List.RemoveNulls(List.Transform(nested, pick)), null);
+
+// [Url, IsLast]: a next-page URL in the body, or an explicit null saying there isn't one.
+Pagination._BodyNext = (body as any) as record =>
+    let
+        containers = if body is record then
+                         List.Select({ body } & List.Transform({ "links", "_links" } & Pagination._DetailObjects,
+                             each Record.FieldOrDefault(body, _, null)), each _ is record)
+                     else {},
+        values = List.Combine(List.Transform(containers, (c) =>
+                     List.Transform(List.Select(Pagination._NextFields, each Record.HasFields(c, {_})), each Record.Field(c, _)))),
+        toUrl = (v) => let t = if v is record then Record.FieldOrDefault(v, "href", null) else v in
+                    if t is text and (Text.StartsWith(t, "http") or Text.StartsWith(t, "/") or Text.StartsWith(t, "?")) then t else null,
+        url = List.First(List.RemoveNulls(List.Transform(values, toUrl)), null)
+    in
+        [ Url = url, IsLast = not List.IsEmpty(values) and List.IsEmpty(List.RemoveNulls(values)) ];
+
+// RFC 8288 Link header -> [Next = url or null, IsPaged = whether it describes pages at all].
+Pagination._LinkHeader = (headers as record) as record =>
+    let
+        name = List.First(List.Select(Record.FieldNames(headers), each Text.Lower(_) = "link"), null),
+        header = if name = null then "" else Text.From(Record.Field(headers, name)),
+        // Split on "<" rather than ",": a URL may contain commas.
+        entries = List.Transform(List.Skip(Text.Split(header, "<"), 1), each
+            [ Url = Text.BeforeDelimiter(_, ">"), Rel = Text.Remove(Text.Lower(Text.AfterDelimiter(_, ">")), { """", " " }) ]),
+        withRel = (rel) => List.Select(entries, each Text.Contains([Rel], "rel=" & rel)),
+        next = List.First(withRel("next"), null)
+    in
+        [ Next = if next = null then null else next[Url],
+          IsPaged = List.AnyTrue(List.Transform({ "next", "prev", "first", "last" }, each not List.IsEmpty(withRel(_)))) ];
+
+shared Pagination._Rows = (body as any) as list =>
+    let
+        field = Pagination._RowField(Record.FieldNames(body), each Record.Field(body, _) is list)
+    in
+        if body = null then {}
+        else if body is list then body
+        else if body is record and field <> null then Record.Field(body, field)
+        else { body };
+
+// The field that holds the rows, or null if the object is itself the row. An object with an id
+// is a record that happens to contain a list (an order with items), so it is kept whole.
+Pagination._RowField = (names as list, isList as function) as nullable text =>
+    let
+        lists = List.Select(names, isList),
+        known = List.First(List.Select(Pagination._RowFields, each List.Contains(lists, _)), null)
+    in
+        if List.Contains(names, "id") then null
+        else if known <> null then known
+        else if List.Count(lists) = 1 and List.ContainsAny(names, Pagination._CountFields) then lists{0}
+        else null;
+
+// Table.FromRecords drops columns the first record doesn't have, so the columns are the union.
+shared Pagination._ToTable = (rows as list) as table =>
+    let
+        records = List.Transform(rows, each if _ is record then _ else [ Value = _ ]),
+        columns = List.Distinct(List.Combine(List.Transform(records, Record.FieldNames)))
+    in
+        if List.IsEmpty(records) then #table({}, {}) else Table.FromRecords(records, columns, MissingField.UseNull);

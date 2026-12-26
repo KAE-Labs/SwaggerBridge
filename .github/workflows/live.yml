@@ -1,0 +1,24 @@
+# Checks the connector against public APIs. Kept apart from the main tests because
+# those APIs can be down or rate-limited without anything being wrong here.
+name: live
+on:
+  schedule:
+    - cron: "23 4 * * 1"     # Mondays, 04:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/power-query-sdk
+      - name: Build
+        shell: pwsh
+        run: ./tools/forge.ps1 build generic
+      - name: Live tests
+        shell: pwsh
+        run: ./tools/forge.ps1 test live

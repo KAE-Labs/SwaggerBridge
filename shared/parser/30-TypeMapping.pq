@@ -9,7 +9,9 @@
 shared TypeMapping.Map = (schema as any, diags as record) as record =>
     if schema is record then
         let
-            t      = Record.FieldOrDefault(schema, "type", null),
+            rawType = Record.FieldOrDefault(schema, "type", null),
+            // OpenAPI 3.1 allows a list of types, e.g. ["string", "null"].
+            t      = if rawType is list then List.First(List.RemoveItems(rawType, {"null"}), null) else rawType,
             format = Record.FieldOrDefault(schema, "format", null)
         in
             if t = "string" then

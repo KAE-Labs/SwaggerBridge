@@ -7,9 +7,9 @@ let
     v3 = Text.ToBinary("{""openapi"":""3.0.3"",""info"":{""title"":""Minimal Petstore v3"",""version"":""1.0""},""servers"":[{""url"":""https://petstore3.example.com/v1""}],""paths"":{""/pets"":{""get"":{""operationId"":""listPets"",""summary"":""List all pets"",""parameters"":[{""name"":""limit"",""in"":""query"",""required"":false,""schema"":{""type"":""integer""}}],""responses"":{""200"":{""description"":""OK"",""content"":{""application/json"":{""schema"":{""type"":""array"",""items"":{""type"":""object""}}}}}}}},""/pets/{id}"":{""get"":{""operationId"":""getPet"",""parameters"":[{""name"":""id"",""in"":""path"",""required"":true,""schema"":{""type"":""integer""}}],""responses"":{""200"":{""description"":""OK"",""content"":{""application/json"":{""schema"":{""type"":""object""}}}}}}}}}"),
 
     nav2 = SwaggerBridge.Parse(v2, [SuppressDiagnosticsRow = true, BaseUrlOverride = "/fake/",
-                                    Web = (url, overrides) => [Body = {}, Headers = []]]),
+                                    Web = (url, query, headers) => [Body = {}, Headers = []]]),
     nav3 = SwaggerBridge.Parse(v3, [SuppressDiagnosticsRow = true, BaseUrlOverride = "/fake/",
-                                    Web = (url, overrides) => [Body = {}, Headers = []]]),
+                                    Web = (url, query, headers) => [Body = {}, Headers = []]]),
 
     facts = {
         Fact("v2 produces 2 endpoints", 2, Table.RowCount(nav2)),

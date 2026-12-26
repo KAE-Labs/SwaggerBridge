@@ -9,7 +9,7 @@ let
         ]
     ],
 
-    result = Parser.V3.Enumerate(spec, Diagnostics.New()),
+    result = Parser.Enumerate(spec, Diagnostics.New()),
     names = List.Transform(result[Descriptors], each [Name]),
 
     facts = {

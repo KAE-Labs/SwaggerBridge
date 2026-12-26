@@ -47,7 +47,7 @@ let
         ]
     ],
 
-    result = Parser.V3.Enumerate(spec, Diagnostics.New()),
+    result = Parser.Enumerate(spec, Diagnostics.New()),
     descriptors = result[Descriptors],
     names = List.Transform(descriptors, each [Name]),
     paths = List.Transform(descriptors, each [Path]),

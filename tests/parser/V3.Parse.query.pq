@@ -11,10 +11,10 @@ let
         MaxPages = 1,
         SuppressDiagnosticsRow = true,
         IncludeDeprecated = false,
-        Web = (url, overrides) => [ Body = {}, Headers = [] ]
+        Web = (url, query, headers) => [ Body = {}, Headers = [] ]
     ],
 
-    nav = Parser.V3.Parse(specBinary, options),
+    nav = SwaggerBridge.Parse(specBinary, options),
     names = Table.Column(nav, "Name"),
 
     facts = {
