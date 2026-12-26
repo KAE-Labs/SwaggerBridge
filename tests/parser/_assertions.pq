@@ -1,5 +1,6 @@
 // Test harness — Fact / Facts / Facts.Summarize / ValueToText
-// Ported from .references/DataConnectors/samples/UnitTesting/UnitTesting.query.pq
+// Ported from https://github.com/microsoft/DataConnectors (samples/UnitTesting).
+// Copyright (c) Microsoft Corporation. MIT License; see THIRD-PARTY-NOTICES.md.
 // Usage: test.ps1 inlines these bindings into each *.query.pq before passing to pqtest.
 //
 // --- BEGIN ASSERTIONS ---

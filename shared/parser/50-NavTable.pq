@@ -42,7 +42,8 @@ shared NavTable.Build = (descriptors as list, diagnostics as record, options as 
     in
         nav;
 
-// Verbatim from .references/DataConnectors/samples/TripPin/9-TestConnection/Table.ToNavigationTable.pqm
+// Table.ToNavigationTable from https://github.com/microsoft/DataConnectors
+// Copyright (c) Microsoft Corporation. MIT License; see THIRD-PARTY-NOTICES.md.
 shared NavTable.ToNavigationTable = (
     table as table,
     keyColumns as list,
