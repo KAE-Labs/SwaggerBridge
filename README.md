@@ -2,7 +2,7 @@
 
 A free Power BI connector that turns any Swagger or OpenAPI document into tables.
 
-Paste the document's URL and SwaggerBridge lists every `GET` endpoint in the Navigator. Pick one, fill in its parameters, and load the result. It follows the API's paging for you.
+Paste the document's URL and SwaggerBridge lists every `GET` endpoint in the Navigator. Pick one, fill in its parameters, and get its rows. It follows the API's paging for you.
 
 > **Status:** beta. It's tested against a mock API and the public Petstore, GitHub and US National Weather Service APIs.
 
@@ -25,15 +25,24 @@ Scheduled refresh in the Power BI service needs an on-premises data gateway with
 | API key location | Where the key goes: a header, the query string, or as a bearer token. Auto reads it from the document. |
 | API base URL | Where the API lives, if the document's server address is missing or wrong. |
 
-Sign in with an API key or token, a username and password, or anonymously.
+Sign in with an API key or token (**Account key** in Power BI Desktop), a username and password (**Basic**), or anonymously.
 
 Your credentials are sent to the server named in the document, or to the API base URL if you set one, so only connect to documents you trust.
+
+## Get rows
+
+Endpoints are Power Query functions, so **Load** on its own doesn't bring in any rows.
+
+1. In the Navigator, select an endpoint. Open the arrow next to **Load** and choose **Transform data**.
+2. In the Power Query Editor, fill in the parameters and choose **Invoke**. The rows appear as a new query.
+3. Select all the columns (Ctrl+A) and choose **Transform > Detect data type**. Then choose **Home > Close & Apply**.
 
 ## Limits
 
 - `GET` endpoints that return JSON. It never writes to an API.
 - JSON documents only. If an API publishes YAML, look for a `.json` version.
 - No OAuth sign-in. If the API issues personal access tokens, use one as the key with **Bearer**.
+- Columns arrive without a data type. Set types before you load, or numbers come in as text.
 - Nested values load as records and lists. Expand them in Power Query.
 
 ## Develop
