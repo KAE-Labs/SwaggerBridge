@@ -5,30 +5,53 @@ on:
   push:
     tags: ["v*"]
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  release:
+  # Runs the downloaded SDK, so it can only read the repository. The connector is
+  # uploaded before the SDK is installed, so the SDK can't alter what gets published.
+  build:
     runs-on: windows-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
-      - uses: ./.github/actions/power-query-sdk
+        with:
+          persist-credentials: false
       - name: Build
         shell: pwsh
-        run: ./tools/forge.ps1 build generic
+        run: |
+          ./tools/forge.ps1 build generic
+          $hash = (Get-FileHash dist/SwaggerBridgeGeneric.mez -Algorithm SHA256).Hash.ToLower()
+          "$hash  SwaggerBridgeGeneric.mez" | Out-File dist/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: |
+            dist/SwaggerBridgeGeneric.mez
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+      - uses: ./.github/actions/power-query-sdk
       - name: Unit tests
         shell: pwsh
         run: ./tools/forge.ps1 test parser
       - name: Integration tests
         shell: pwsh
         run: ./tools/forge.ps1 test integration
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
       - name: Create GitHub release
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          $hash = (Get-FileHash dist/SwaggerBridgeGeneric.mez -Algorithm SHA256).Hash.ToLower()
-          "$hash  SwaggerBridgeGeneric.mez" | Out-File dist/SHA256SUMS.txt -Encoding ascii
-          gh release create $env:GITHUB_REF_NAME dist/SwaggerBridgeGeneric.mez dist/SHA256SUMS.txt --title $env:GITHUB_REF_NAME --generate-notes
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" SwaggerBridgeGeneric.mez SHA256SUMS.txt --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

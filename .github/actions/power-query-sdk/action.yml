@@ -4,6 +4,9 @@ inputs:
   version:
     description: Microsoft.PowerQuery.SdkTools version
     default: "2.160.2"
+  sha256:
+    description: SHA-256 of that version's .nupkg. Update it together with the version.
+    default: "861e4e1dbc60f58b7a8cda5f5364baa9d218ac367f09ad53d4cefa4605151656"
 runs:
   using: composite
   steps:
@@ -12,6 +15,8 @@ runs:
         $ProgressPreference = "SilentlyContinue"
         $dir = Join-Path $env:RUNNER_TEMP "pqsdk"
         Invoke-WebRequest "https://www.nuget.org/api/v2/package/Microsoft.PowerQuery.SdkTools/${{ inputs.version }}" -OutFile "$dir.zip"
+        $actual = (Get-FileHash "$dir.zip" -Algorithm SHA256).Hash
+        if ($actual -ne "${{ inputs.sha256 }}") { throw "Unexpected SHA-256 for the Power Query SDK: $actual" }
         Expand-Archive "$dir.zip" -DestinationPath $dir
         $exe = Join-Path $dir "tools/PQTest.exe"
         if (-not (Test-Path $exe)) { throw "PQTest.exe isn't in the package" }
