@@ -14,6 +14,8 @@ let
         Fact("cursor: has_more plus last id",        45, ids(call(auto, "listStripe"))),
         Fact("Link header, not declared in the document", 45, ids(call(auto, "listLink"))),
         Fact("next URL in the body",                 45, ids(call(auto, "listNextBody"))),
+        Fact("offset: rows inside a wrapper object", 45, ids(call(auto, "listWrapped"))),
+        Fact("next URL inside a wrapper object",     45, ids(call(auto, "listWrappedNext"))),
         Fact("no duplicated rows",                   45, Table.RowCount(call(auto, "listPage"))),
         Fact("an API that ignores page stops",       20, Table.RowCount(call(auto, "listIgnoresPage"))),
         Fact("max pages is respected",               40, Table.RowCount(call(connect(null, 2), "listLink"))),

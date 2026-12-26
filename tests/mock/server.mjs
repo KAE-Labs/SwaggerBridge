@@ -19,6 +19,8 @@ const paths = {
   "/stripe": get("listStripe", [q("starting_after"), q("limit")], envelope({ data: list, has_more: { type: "boolean" } })),
   "/link": get("listLink", [], list),
   "/nextbody": get("listNextBody", [], envelope({ results: list, next: { type: "string" } })),
+  "/wrapped": get("listWrapped", [q("cursor", { type: "string" }), q("rows"), q("offset")], envelope({ status: { type: "string" }, message: { $ref: "#/components/schemas/Page" } })),
+  "/wrapped-next": get("listWrappedNext", [], envelope({ data: { $ref: "#/components/schemas/Page" } })),
   "/ignores-page": get("listIgnoresPage", [q("page"), q("per_page")], list),
   "/evil-link": get("listEvilLink", [], list),
   "/ambiguous": get("listAmbiguous", [q("page"), q("per_page"), q("cursor")], envelope({ status: { type: "string" } })),
@@ -45,7 +47,11 @@ const paths = {
   },
 };
 const components = {
-  schemas: { Row: { type: "object", properties: { id: int, name: { type: "string" }, parent: { $ref: "#/components/schemas/Row" } } } },
+  schemas: {
+    Row: { type: "object", properties: { id: int, name: { type: "string" }, parent: { $ref: "#/components/schemas/Row" } } },
+    Rows: list,
+    Page: envelope({ total: int, items: { $ref: "#/components/schemas/Rows" } }),
+  },
   parameters: { Since: q("since", { type: "string", format: "date" }) },
 };
 const spec = (serverUrl, p, schemes = {}) => ({
@@ -107,6 +113,9 @@ const server = http.createServer((req, res) => {
     case "/api/link": return send(slice((page - 1) * 20, 20), page * 20 < TOTAL
       ? { link: `<http://localhost:${port}/api/link?page=${page + 1}&s=a,b>; rel="next", <http://localhost:${port}/api/link?page=3>; rel="last"` } : { link: `<http://localhost:${port}/api/link?page=1>; rel="first"` });
     case "/api/nextbody": return send({ count: TOTAL, next: page * 20 < TOTAL ? `http://localhost:${port}/api/nextbody?page=${page + 1}` : null, results: slice((page - 1) * 20, 20) });
+    // Crossref style: the rows are one level further down.
+    case "/api/wrapped": return send({ status: "ok", message: { total: TOTAL, items: slice(num("offset", 0), Math.min(num("rows", 20), 20)) } });
+    case "/api/wrapped-next": return send({ data: { next: page * 20 < TOTAL ? `/api/wrapped-next?page=${page + 1}` : null, items: slice((page - 1) * 20, 20) } });
     case "/api/ignores-page": return send(slice(0, 20));
     case "/api/evil-link": return send(slice(0, 5), { link: `<http://127.0.0.1:${port}/api/evil-link>; rel="next"` });
     case "/api/sparse": return send([{ id: 1 }, { id: 2, extra: "x" }]);

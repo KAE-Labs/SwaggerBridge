@@ -155,8 +155,8 @@ Parser._Parameter = (p as record, doc as record, specUrl as nullable text) as re
             Description = Record.FieldOrDefault(p, "description", null) ?? ""
         ];
 
-// The success response's schema, resolved one level down: enough to see whether it is a list or
-// an object wrapping one.
+// The success response's schema, resolved far enough to see whether it is a list or an object
+// wrapping one: one level down, and two for the fields that commonly hold the rows.
 Parser._ResponseSchema = (op as record, spec as record, specUrl as nullable text) as record =>
     let
         responses = Record.FieldOrDefault(op, "responses", []),
@@ -167,14 +167,21 @@ Parser._ResponseSchema = (op as record, spec as record, specUrl as nullable text
         node = if jsonType <> null then Record.FieldOrDefault(Record.Field(content, jsonType), "schema", [])
                else Record.FieldOrDefault(response[Value], "schema", []),
         schema = RefResolver.Deref(node, response[Doc], specUrl),
-        value = if schema[Value] is record then schema[Value] else [],
-        // allOf is how most documents add paging fields to a shared envelope.
-        parts = { value } & List.Transform(Record.FieldOrDefault(value, "allOf", {}), each RefResolver.Deref(_, schema[Doc], specUrl)[Value]),
-        properties = Record.Combine(List.Transform(parts, each Record.FieldOrDefault(_, "properties", []))),
-        names = Record.FieldNames(properties),
-        resolved = Record.FromList(List.Transform(names, each RefResolver.Deref(Record.Field(properties, _), schema[Doc], specUrl)[Value]), names)
+        // Returns the schema with its properties resolved.
+        expand = (s as record, inner as logical) as record =>
+            let
+                value = if s[Value] is record then s[Value] else [],
+                // allOf is how most documents add paging fields to a shared envelope.
+                parts = { value } & List.Transform(Record.FieldOrDefault(value, "allOf", {}), each RefResolver.Deref(_, s[Doc], specUrl)[Value]),
+                properties = Record.Combine(List.Transform(parts, each Record.FieldOrDefault(_, "properties", []))),
+                names = Record.FieldNames(properties),
+                resolve = (n) =>
+                    let p = RefResolver.Deref(Record.Field(properties, n), s[Doc], specUrl) in
+                        if not inner and p[Value] is record and List.Contains(Pagination.WrapperFields, n) then @expand(p, true) else p[Value]
+            in
+                value & (if List.IsEmpty(names) then [] else [ properties = Record.FromList(List.Transform(names, resolve), names) ])
     in
-        [ Schema = value & (if List.IsEmpty(names) then [] else [ properties = resolved ]),
+        [ Schema = expand(schema, false),
           Broken = List.RemoveNulls({ response[Broken], schema[Broken] }) ];
 
 // Adds Invoke (the function the user calls) and Pagination to each descriptor.

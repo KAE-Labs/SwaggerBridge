@@ -16,7 +16,7 @@
 shared Pagination.Modes = { "page", "offset", "cursor", "link", "none" };
 
 shared Pagination.PageParamPairs   = { {"page", "per_page"}, {"page", "page_size"}, {"page", "pageSize"}, {"page", "limit"}, {"page", "size"} };
-shared Pagination.OffsetParamPairs = { {"offset", "limit"}, {"skip", "take"}, {"skip", "limit"} };
+shared Pagination.OffsetParamPairs = { {"offset", "limit"}, {"skip", "take"}, {"skip", "limit"}, {"offset", "rows"} };
 shared Pagination.CursorParamNames = { "cursor", "after", "pageToken", "page_token", "next_token", "nextToken", "starting_after" };
 shared Pagination.CursorRespFields = { "next_cursor", "nextCursor", "next_page_token", "nextPageToken", "next_token", "nextToken", "has_more", "next" };
 shared Pagination.DefaultPageSize  = 50;
@@ -24,6 +24,8 @@ shared Pagination.MaxPageSize      = 100;
 
 // Fields that commonly wrap the rows, and the objects that commonly wrap the paging details.
 Pagination._RowFields     = { "data", "items", "results", "records", "value", "values", "entries", "features" };
+// Objects that hold the rows one level further down, as in { "message": { "items": [...] } }.
+shared Pagination.WrapperFields = { "data", "message", "result", "results", "response", "payload", "body" };
 Pagination._CountFields   = { "total_count", "totalCount", "total", "count" };
 Pagination._DetailObjects = { "meta", "metadata", "paging", "pagination", "response_metadata", "page_info", "pageInfo", "cursors" };
 Pagination._NextFields    = { "@odata.nextLink", "nextLink", "next_page_url", "next_url", "next" };
@@ -31,9 +33,13 @@ Pagination._NextFields    = { "@odata.nextLink", "nextLink", "next_page_url", "n
 shared Pagination.Detect = (endpoint as record, spec as record) as record =>
     let
         schema = endpoint[ResponseSchema],
-        properties = Record.FieldOrDefault(schema, "properties", []),
-        fieldNames = if properties is record then Record.FieldNames(properties) else {},
-        isListField = (n) => let p = Record.Field(properties, n) in p is record and Record.FieldOrDefault(p, "type", null) = "array",
+        isListSchema = (p) => p is record and Record.FieldOrDefault(p, "type", null) = "array",
+        declared = Record.FieldOrDefault(schema, "properties", []),
+        properties = if declared is record then
+                         Pagination._Unwrap(declared, isListSchema, each if _ is record then Record.FieldOrDefault(_, "properties", null) else null)
+                     else [],
+        fieldNames = Record.FieldNames(properties),
+        isListField = (n) => isListSchema(Record.Field(properties, n)),
         returnsRows = Record.FieldOrDefault(schema, "type", null) = "array"
                    or Pagination._RowField(fieldNames, isListField) <> null,
 
@@ -100,7 +106,10 @@ shared Pagination.MakePager = (mode as text, config as record, fetch as function
             // Counting past the last page is a 404 on some APIs. That is the end, not a failure.
             pastEnd = attempt[HasError] and not isFirst and state[Url] = null
                   and (try attempt[Error][Detail][Status] otherwise null) = 404,
-            page = if attempt[HasError] then error attempt[Error] else attempt[Value],
+            response = if attempt[HasError] then error attempt[Error] else attempt[Value],
+            page = if response[Body] is record then
+                       response & [ Body = Pagination._Unwrap(response[Body], each _ is list, each _) ]
+                   else response,
             rows = Pagination._Rows(page[Body]),
             // An API that ignores the paging parameters returns the same page forever.
             repeated = not isFirst and rows = state[Rows],
@@ -198,6 +207,19 @@ shared Pagination._Rows = (body as any) as list =>
         else if body is list then body
         else if body is record and field <> null then Record.Field(body, field)
         else { body };
+
+// Merges a wrapper object that holds the rows into the object around it, so that rows and paging
+// details are found at either level. Works on a response body and on a schema's properties:
+// isList says whether a field is a list, open returns an object field's own fields.
+Pagination._Unwrap = (fields as record, isList as function, open as function) as record =>
+    let
+        holdsRows = (r) => Pagination._RowField(Record.FieldNames(r), each isList(Record.Field(r, _))) <> null,
+        wrapper = List.First(List.Select(Pagination.WrapperFields, (n) =>
+            let inner = open(Record.FieldOrDefault(fields, n, null)) in inner is record and holdsRows(inner)), null)
+    in
+        // An object with an id is itself the row.
+        if Record.HasFields(fields, {"id"}) or holdsRows(fields) or wrapper = null then fields
+        else Record.RemoveFields(fields, {wrapper}) & open(Record.Field(fields, wrapper));
 
 // The field that holds the rows, or null if the object is itself the row. An object with an id
 // is a record that happens to contain a list (an order with items), so it is kept whole.
