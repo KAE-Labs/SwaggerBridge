@@ -49,4 +49,8 @@ Needs Windows, PowerShell, Node, and the Power Query SDK extension for VS Code (
 
 More in [docs](docs/README.md). Found a document that doesn't load? [Open an issue](https://github.com/KAE-Labs/SwaggerBridge/issues) with its URL.
 
+## License
+
+[MIT](LICENSE). Some code comes from Microsoft's connector samples; see [third-party notices](THIRD-PARTY-NOTICES.md).
+
 Made by [KAE Labs](https://kaelabs.dev).
