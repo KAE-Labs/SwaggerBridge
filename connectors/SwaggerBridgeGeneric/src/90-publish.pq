@@ -26,7 +26,7 @@ SwaggerBridgeGeneric.ContentsType =
             Documentation.FieldDescription = Extension.LoadString("BaseUrlDescription")
         ])
     ) as table meta [
-        Documentation.Name = "SwaggerBridge"
+        Documentation.Name = "SwaggerBridge by KAE Labs"
     ];
 
 [DataSource.Kind = "SwaggerBridgeGeneric", Publish = "SwaggerBridgeGeneric.Publish"]

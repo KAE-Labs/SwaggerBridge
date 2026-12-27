@@ -11,7 +11,7 @@ Paste the document's URL and SwaggerBridge lists every `GET` endpoint in the Nav
 1. Download `SwaggerBridgeGeneric.mez` from [Releases](https://github.com/KAE-Labs/SwaggerBridge/releases).
 2. Copy it to `Documents\Power BI Desktop\Custom Connectors\`. Create the folder if it isn't there.
 3. In Power BI Desktop, open **File > Options and settings > Options > Security > Data Extensions** and choose **Allow any extension to load without validation or warning**. The connector isn't signed, and this setting applies to every custom connector, so only install ones you trust.
-4. Restart Power BI Desktop, then choose **Get Data > Other > SwaggerBridge**.
+4. Restart Power BI Desktop, then choose **Get Data > Other > SwaggerBridge by KAE Labs**.
 
 Scheduled refresh in the Power BI service needs an on-premises data gateway with the same file in its custom connectors folder.
 

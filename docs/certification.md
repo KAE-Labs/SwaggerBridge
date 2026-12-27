@@ -8,7 +8,7 @@ v1 ships as a **manually installed `.mez`** rather than a Microsoft-certified co
 2. Copy it to `%USERPROFILE%\Documents\Power BI Desktop\Custom Connectors\` (create the folder if absent).
 3. In Power BI Desktop, go to `File -> Options and settings -> Options -> Security -> Data Extensions`. Choose **"Allow any extension to load without validation or warning"** (or **"Validate and warn"** for signed connectors only -- preferred if your build is signed).
 4. Restart Power BI Desktop.
-5. Get Data -> Other -> SwaggerBridge (or one of the per-API connectors) -> Connect.
+5. Get Data -> Other -> SwaggerBridge by KAE Labs (or one of the per-API connectors) -> Connect.
 
 ## Gateway install (admin instructions)
 

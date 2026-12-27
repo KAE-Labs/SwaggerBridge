@@ -3,7 +3,7 @@
 The automated tests cover the connector's logic. This covers what only Power BI Desktop shows. About 10 minutes.
 
 - [ ] Copy `dist/SwaggerBridgeGeneric.mez` to `Documents\Power BI Desktop\Custom Connectors\` and restart Power BI Desktop
-- [ ] **Get Data > Other** lists SwaggerBridge with its icon
+- [ ] **Get Data > Other** lists SwaggerBridge by KAE Labs with its icon
 
 ## Petstore, anonymous: `https://petstore3.swagger.io/api/v3/openapi.json`
 - [ ] The connect dialog shows five fields with readable labels
