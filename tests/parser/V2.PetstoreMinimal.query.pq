@@ -15,7 +15,7 @@ let
     names = Table.Column(nav, "Name"),
 
     facts = {
-        Fact("Nav has 2 rows",      2, Table.RowCount(nav)),
+        Fact("2 endpoints and the tables folder", 3, Table.RowCount(nav)),
         Fact("listPets present",    true, List.Contains(names, "listPets")),
         Fact("getPet present",      true, List.Contains(names, "getPet"))
     }

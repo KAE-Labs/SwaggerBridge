@@ -12,8 +12,8 @@ let
                                     Web = (url, query, headers) => [Body = {}, Headers = []]]),
 
     facts = {
-        Fact("v2 produces 2 endpoints", 2, Table.RowCount(nav2)),
-        Fact("v3 produces 2 endpoints", 2, Table.RowCount(nav3))
+        Fact("v2 produces 2 endpoints and the tables folder", 3, Table.RowCount(nav2)),
+        Fact("v3 produces 2 endpoints and the tables folder", 3, Table.RowCount(nav3))
     }
 in
     #"Facts.Summarize"(facts)

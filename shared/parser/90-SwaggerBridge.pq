@@ -5,22 +5,38 @@ shared SwaggerBridge.Parse = (spec as binary, options as nullable record) as tab
     // DetectVersion throws for anything unsupported.
     if SwaggerBridge.DetectVersion(spec) <> null then Parser.Parse(spec, SwaggerBridge._WithDefaults(options)) else null;
 
-// Parses the document, with a readable error when it isn't JSON.
+// Reads JSON or YAML. Text that starts like JSON or a web page is never tried as YAML.
+shared SwaggerBridge.ReadDocument = (content as binary) as any =>
+    let
+        json = try Json.Document(content),
+        start = Text.Start(Text.TrimStart(Text.Trim(Text.FromBinary(content, TextEncoding.Utf8)), "#(FEFF)"), 1)
+    in
+        if not json[HasError] then json[Value]
+        else if List.Contains({ "", "<", "{", "[" }, start) then error json[Error]
+        else Yaml.Document(content);
+
 shared SwaggerBridge.ReadSpec = (spec as binary) as record =>
     let
-        attempt = try Json.Document(spec)
+        attempt = try SwaggerBridge.ReadDocument(spec),
+        text = Text.FromBinary(spec, TextEncoding.Utf8),
+        // Only explain a YAML problem if the file is an OpenAPI document in the first place.
+        isBadYaml = attempt[HasError] and attempt[Error][Reason] = "SwaggerBridge.SpecInvalidYaml"
+                and (Text.Contains(text, "openapi:") or Text.Contains(text, "swagger:"))
     in
-        if not attempt[HasError] and attempt[Value] is record then attempt[Value]
-        else error Error.Record("SwaggerBridge.SpecNotJson",
-            "That URL didn't return a JSON OpenAPI document. YAML isn't supported; many APIs publish a .json version alongside the .yaml.");
+        if isBadYaml then error attempt[Error]
+        else if not attempt[HasError] and attempt[Value] is record then attempt[Value]
+        else error Error.Record("SwaggerBridge.SpecNotReadable",
+            "That URL didn't return an OpenAPI document. Use the address of the JSON or YAML file itself, not of the documentation page.");
 
 shared SwaggerBridge.DetectVersion = (spec as binary) as text =>
     let
         doc = SwaggerBridge.ReadSpec(spec),
         swagger = Record.FieldOrDefault(doc, "swagger", null),
-        openapi = Text.From(Record.FieldOrDefault(doc, "openapi", ""))
+        version = Record.FieldOrDefault(doc, "openapi", ""),
+        // In YAML, a version without quotes is a number.
+        openapi = if version is number then Number.ToText(version, "0.0", "en-US") else Text.From(version)
     in
-        if swagger = "2.0" then "2.0"
+        if swagger = "2.0" or swagger = 2 then "2.0"
         else if Text.StartsWith(openapi, "3.0") then "3.0"
         else if Text.StartsWith(openapi, "3.1") then "3.1"
         else error [
@@ -34,7 +50,7 @@ shared SwaggerBridge.GetServers = (spec as binary, optional specUrl as nullable 
 
 shared SwaggerBridge.GetSecuritySchemes = (spec as binary) as record =>
     let
-        doc = Json.Document(spec),
+        doc = SwaggerBridge.ReadSpec(spec),
         version = SwaggerBridge.DetectVersion(spec)
     in
         if version = "2.0" then Record.FieldOrDefault(doc, "securityDefinitions", [])

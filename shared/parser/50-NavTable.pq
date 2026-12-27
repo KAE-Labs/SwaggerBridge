@@ -4,10 +4,14 @@
 //   NavTable.ToNavigationTable(table, ...)            -> table   (the Microsoft helper, verbatim)
 //
 // Each descriptor has fields: Name, Method, Path, Parameters, ResponseType,
-// Pagination, Deprecated, Description, OperationId, Invoke.
+// Pagination, Deprecated, Description, OperationId, Invoke, and optionally
+// IsTable and Table. Table is only read when it's opened: reading it calls the API.
 //
 // Gap B: each row's Data carries meta [Pagination, OperationId] so downstream
 // code can read pagination metadata without re-inspecting the descriptor list.
+
+// Endpoint names can't contain spaces, so this can't clash with one.
+shared NavTable.TablesFolder = "Ready-to-load tables";
 
 shared NavTable.Build = (descriptors as list, diagnostics as record, options as record) as table =>
     let
@@ -24,6 +28,19 @@ shared NavTable.Build = (descriptors as list, diagnostics as record, options as 
                 IsLeaf    = true
             ]),
 
+        // Endpoints that need no input also appear as tables. The functions keep their names and
+        // place, because saved reports refer to them.
+        tables = List.Transform(
+            List.Select(descriptors, each Record.FieldOrDefault(_, "IsTable", false)),
+            each [ Name = [Name], Data = [Table], ItemKind = "Table", ItemName = "Table", IsLeaf = true ]),
+        folder = if List.IsEmpty(tables) then {} else { [
+            Name     = NavTable.TablesFolder,
+            Data     = NavTable.ToNavigationTable(Table.FromRecords(tables), {"Name"}, "Name", "Data", "ItemKind", "ItemName", "IsLeaf"),
+            ItemKind = "Folder",
+            ItemName = "Folder",
+            IsLeaf   = false
+        ] },
+
         // Optionally inject the diagnostics sentinel row at the top
         rowsWithDiag =
             if not options[SuppressDiagnosticsRow] and Diagnostics.HasWarnings(diagnostics) then
@@ -33,9 +50,9 @@ shared NavTable.Build = (descriptors as list, diagnostics as record, options as 
                     ItemKind  = "Table",
                     ItemName  = "Diagnostics",
                     IsLeaf    = true
-                ] } & rows
+                ] } & folder & rows
             else
-                rows,
+                folder & rows,
 
         asTable = Table.FromRecords(rowsWithDiag),
         nav = NavTable.ToNavigationTable(asTable, {"Name"}, "Name", "Data", "ItemKind", "ItemName", "IsLeaf")

@@ -25,6 +25,11 @@ const paths = {
   "/evil-link": get("listEvilLink", [], list),
   "/ambiguous": get("listAmbiguous", [q("page"), q("per_page"), q("cursor")], envelope({ status: { type: "string" } })),
   "/sparse": get("listSparse", [], list),
+  "/typed": get("listTyped", [q("page"), q("per_page")], envelope({ total: int, items: { type: "array", items: { $ref: "#/components/schemas/Typed" } } })),
+  "/fails-later": get("listFailsLater", [q("page"), q("per_page")], list),
+  "/drifts": get("listDrifts", [q("page"), q("per_page")], list),
+  "/tags": get("listTags", [], { type: "array", items: { type: "string" } }),
+  "/no-rows": get("listNoRows", [], { type: "array", items: { $ref: "#/components/schemas/Typed" } }),
   "/order": get("getOrder", [], envelope({ id: int, items: list })),
   "/empty": get("getEmpty", [], list),
   "/bad": get("getBad", [], list),
@@ -50,6 +55,15 @@ const components = {
   schemas: {
     Row: { type: "object", properties: { id: int, name: { type: "string" }, parent: { $ref: "#/components/schemas/Row" } } },
     Rows: list,
+    Money: { type: "number" },
+    Named: { type: "object", properties: { name: { type: "string" } } },
+    // allOf, a $ref to a plain type, and the 3.1 style of optional value, plus three columns the API gets wrong.
+    Typed: { allOf: [{ $ref: "#/components/schemas/Named" }, { type: "object", properties: {
+      id: int, price: { $ref: "#/components/schemas/Money" }, active: { type: "boolean" },
+      day: { type: "string", format: "date" }, at: { type: "string", format: "date-time" }, local: { type: "string", format: "date-time" },
+      note: { anyOf: [{ type: "string" }, { type: "null" }] }, nested: { type: "object" }, never: { type: "integer" },
+      wrongInt: int, wrongNumber: { type: "number" }, wrongDate: { type: "string", format: "date" },
+    } }] },
     Page: envelope({ total: int, items: { $ref: "#/components/schemas/Rows" } }),
   },
   parameters: { Since: q("since", { type: "string", format: "date" }) },
@@ -78,6 +92,37 @@ const specs = {
   },
 };
 
+const yaml = `# The same API as main.json, written by hand
+openapi: 3.0.3
+servers:
+- url: /api
+paths:
+  /page:
+    get:
+      operationId: listPage
+      parameters:
+      - {name: page, in: query, schema: {type: integer}}
+      - {name: per_page, in: query, schema: {type: integer}}
+      responses:
+        200:
+          description: >
+            Rows, a page
+            at a time
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './rows.yaml#/Row'
+`;
+const rowsYaml = `Id: {type: integer}
+Row:
+  type: object
+  properties:
+    id: {$ref: '#/Id'}
+    name: {type: string}
+`;
+
 const authorized = {
   header: (r) => r.headers["x-api-key"] === "s3cret",
   query: (r, u) => u.searchParams.get("token") === "s3cret",
@@ -97,7 +142,10 @@ const server = http.createServer((req, res) => {
 
   // The same documents are served under three prefixes so that tests can give each its own credential.
   const doc = url.pathname.match(/^\/(?:specs|key|basic)\/([\w.]+)$/)?.[1];
-  if (doc === "openapi.yaml") { res.writeHead(200, { "content-type": "text/yaml" }); return res.end("openapi: 3.0.3\npaths: {}\n"); }
+  if (doc === "openapi.yaml") { res.writeHead(200, { "content-type": "text/yaml" }); return res.end(yaml); }
+  if (doc === "rows.yaml") { res.writeHead(200, { "content-type": "text/yaml" }); return res.end(rowsYaml); }
+  if (doc === "broken.yaml") { res.writeHead(200, { "content-type": "text/yaml" }); return res.end("openapi: 3.0.3\npaths:\n    /a: 1\n  /b: 2\n"); }
+  if (doc === "page.html") { res.writeHead(200, { "content-type": "text/html" }); return res.end("<!doctype html><title>Swagger UI</title>"); }
   if (specs[doc]) return send(specs[doc]);
 
   const auth = url.pathname.match(/^\/auth\/(\w+)\/whoami$/);
@@ -119,6 +167,13 @@ const server = http.createServer((req, res) => {
     case "/api/ignores-page": return send(slice(0, 20));
     case "/api/evil-link": return send(slice(0, 5), { link: `<http://127.0.0.1:${port}/api/evil-link>; rel="next"` });
     case "/api/sparse": return send([{ id: 1 }, { id: 2, extra: "x" }]);
+    case "/api/typed": return send({ total: 2, items: page > 1 ? [] : [
+      { id: 1, name: "a", price: 1.5, active: true, day: "2026-01-31", at: "2026-01-31T10:00:00Z", local: "2026-01-31T10:00:00", note: null, nested: { x: 1 }, never: null, wrongInt: 1.5, wrongNumber: "n/a", wrongDate: "01/02/2026", undeclared: 1 },
+      { id: 2, name: "b", price: 2, active: null, day: null, at: "2026-01-31T10:00:00.123+02:00", local: "2026-02-01T00:00:00", note: "hi", nested: null, never: null, wrongInt: 2, wrongNumber: 3, wrongDate: "2026-02-01", undeclared: "x" }] });
+    case "/api/fails-later": return page > 1 ? send({ message: "page 2 is broken" }, {}, 400) : send(slice(0, 20));
+    case "/api/drifts": return send(page > 2 ? [] : [{ id: page === 1 ? 1 : 2.5 }]);
+    case "/api/tags": return send(["a", "b"]);
+    case "/api/no-rows": return send([]);
     case "/api/order": return send({ id: 7, items: slice(0, 3) });
     case "/api/empty": res.writeHead(204); return res.end();
     case "/api/bad": return send({ message: "limit is too large" }, {}, 400);

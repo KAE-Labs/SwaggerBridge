@@ -8,7 +8,7 @@
   <data name="ButtonTitle"><value>SwaggerBridge by KAE Labs</value></data>
   <data name="ButtonHelp"><value>Connect to any Swagger / OpenAPI URL</value></data>
   <data name="SwaggerUrlCaption"><value>Swagger / OpenAPI URL</value></data>
-  <data name="SwaggerUrlDescription"><value>URL of the Swagger or OpenAPI document</value></data>
+  <data name="SwaggerUrlDescription"><value>URL of the Swagger or OpenAPI document (JSON or YAML)</value></data>
   <data name="PaginationModeCaption"><value>Pagination mode</value></data>
   <data name="PaginationModeDescription"><value>Override pagination detection (Auto by default)</value></data>
   <data name="MaxPagesCaption"><value>Max pages per endpoint</value></data>

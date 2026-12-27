@@ -12,8 +12,8 @@ let
     ]),
 
     facts = {
-        Fact("3.1 spec produces 1 endpoint", 1, Table.RowCount(nav)),
-        Fact("listThings present",           "listThings", nav{0}[Name])
+        Fact("3.1 spec produces 1 endpoint and the tables folder", 2, Table.RowCount(nav)),
+        Fact("listThings present",           "listThings", nav{1}[Name])
     }
 in
     #"Facts.Summarize"(facts)

@@ -7,6 +7,7 @@ let
     // Required first (id, kind), then optional: flag, since, tags, csv, X-Version
     full = echo("a/b c", "a", true, #date(2026, 1, 31), {"x", "y&z"}, {"p", "q"}, "7"){0},
     err = (f) => let r = try Table.RowCount(f()) in if r[HasError] then r[Error][Message] else "no error",
+    yaml = SwaggerBridgeGeneric.Contents("http://localhost:8099/specs/openapi.yaml"),
     nav2 = SwaggerBridgeGeneric.Contents("http://localhost:8099/specs/v2.json"),
     overridden = SwaggerBridgeGeneric.Contents("http://localhost:8099/specs/main.json", null, null, null, "http://localhost:8099/nowhere"),
 
@@ -30,7 +31,10 @@ let
         Fact("base URL can be overridden",      true, Text.Contains(err(() => overridden{[Name = "listSparse"]}[Data]()), "404")),
         Fact("2.0: pages",                      45, Table.RowCount(nav2{[Name = "listPage"]}[Data]())),
         Fact("2.0: arrays are comma-separated", true, Text.EndsWith(nav2{[Name = "echo"]}[Data]("1", {"p", "q"}){0}[rawUrl], "?csv=p%2Cq")),
-        Fact("YAML is explained",               true, Text.Contains(err(() => SwaggerBridgeGeneric.Contents("http://localhost:8099/specs/openapi.yaml")), "YAML"))
+        Fact("YAML: pages",                     45, Table.RowCount(yaml{[Name = "listPage"]}[Data]())),
+        Fact("YAML: types from another YAML file", "Int64.Type", Table.Schema(yaml{[Name = "listPage"]}[Data]()){[Name = "id"]}[TypeName]),
+        Fact("broken YAML names the line",      true, Text.Contains(err(() => SwaggerBridgeGeneric.Contents("http://localhost:8099/specs/broken.yaml")), "line 4")),
+        Fact("a web page is explained",         true, Text.Contains(err(() => SwaggerBridgeGeneric.Contents("http://localhost:8099/specs/page.html")), "not of the documentation page"))
     }
 in
     #"Facts.Summarize"(facts)

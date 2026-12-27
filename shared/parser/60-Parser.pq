@@ -83,6 +83,7 @@ shared Parser.Enumerate = (spec as record, diags as record, optional specUrl as 
                         Path           = g[Path],
                         Parameters     = parameters[Parameters],
                         ResponseSchema = response[Schema],
+                        Columns        = Columns.Declared(response[Node], response[Doc], specUrl),
                         Deprecated     = Record.FieldOrDefault(op, "deprecated", false),
                         Description    = Record.FieldOrDefault(op, "summary", null) ?? Record.FieldOrDefault(op, "description", ""),
                         OperationId    = Record.FieldOrDefault(op, "operationId", null)
@@ -182,9 +183,12 @@ Parser._ResponseSchema = (op as record, spec as record, specUrl as nullable text
                 value & (if List.IsEmpty(names) then [] else [ properties = Record.FromList(List.Transform(names, resolve), names) ])
     in
         [ Schema = expand(schema, false),
+          Node = node,
+          Doc = response[Doc],
           Broken = List.RemoveNulls({ response[Broken], schema[Broken] }) ];
 
-// Adds Invoke (the function the user calls) and Pagination to each descriptor.
+// Adds Invoke (the function the user calls), Table and Pagination to each descriptor.
+// Table is the same rows without the function call, for endpoints that need no argument (IsTable).
 // context: [Web, BaseUrl, PaginationMode, MaxPages, PaginationOverrides]
 //   Web is (url, query, headers) => [Body, Headers]; see SwaggerBridge.MakeTransport.
 //   PaginationOverrides maps an endpoint name to its [Mode, Config].
@@ -201,16 +205,41 @@ shared Parser.AttachInvoke = (descriptors as list, spec as record, context as re
             parameters = List.Select(d[Parameters], each not List.Contains(controlled, [Name])),
             // Web.Contents only accepts text in a query, and the pager counts in numbers.
             asText = (r) => Record.FromList(List.Transform(Record.FieldValues(r), Parser._ToText), Record.FieldNames(r)),
-            run = (values as record) as table =>
+            pager = (values as record) as function =>
                 let
                     request = Parser._Request(d[Path], parameters, values),
                     fetch = (query as record, url as nullable text) =>
                         if url = null then context[Web](request[Path], asText(query) & request[Query], request[Headers])
                         else context[Web](Parser._NextUrl(url, request[Path], context[BaseUrl]), [], request[Headers])
                 in
-                    Parser._Pages(Pagination.MakePager(mode, chosen[Config], fetch), context[MaxPages])
+                    Pagination.MakePager(mode, chosen[Config], fetch),
+            declared = Record.FieldOrDefault(d, "Columns", []),
+            run = (values as record) as table => Columns.Apply(Parser._Pages(pager(values), context[MaxPages]), declared),
+            needsInput = List.MatchesAny(parameters, each [Required]) or mode = "ambiguous"
         in
-            d & [ Invoke = Parser._EndpointFunction(d, parameters, run), Pagination = chosen ]);
+            d & [
+                Invoke = Parser._EndpointFunction(d, parameters, run),
+                IsTable = not needsInput,
+                Table = Parser._Table(pager([]), context[MaxPages], declared),
+                Pagination = chosen
+            ]);
+
+// Previews only ask for the first rows, so only the pages that hold them are requested. Power Query
+// asks for the columns before that, so they come from the document and the first page.
+Parser._Table = (pager as function, maxPages as nullable number, declared as record) as table =>
+    let
+        first = pager(null),
+        plan = Columns.Plan(first ?? #table({}, {}), declared, true),
+        // The first page is reused rather than requested again.
+        pages = (previous) => if previous = null then first else pager(previous),
+        rows = (limit) => Columns.Conform(Parser._Pages(pages, maxPages, limit), plan),
+        view = (limit as nullable number) => Table.View(null, [
+            GetType = () => Value.Type(Columns.Conform(#table({}, {}), plan)),
+            GetRows = () => rows(limit),
+            OnTake = (count as number) => @view(if limit = null then count else List.Min({ limit, count }))
+        ])
+    in
+        view(null);
 
 // Next links can be absolute, "?page=2" (relative to the endpoint) or "/v1/pets?page=2" (to the host).
 Parser._NextUrl = (url as text, path as text, baseUrl as text) as text =>
@@ -279,13 +308,16 @@ Parser._ToText = (v as any) as text =>
     else if v is time then Time.ToText(v, "HH:mm:ss", "en-US")
     else Text.From(v, "en-US");
 
-Parser._Pages = (pager as function, maxPages as nullable number) as table =>
+Parser._Pages = (pager as function, maxPages as nullable number, optional maxRows as nullable number) as table =>
     let
+        next = (page) => Value.Metadata(page)[Next],
+        isEnough = (page) => maxRows <> null and next(page)[Seen] >= maxRows,
         // The count is checked first so that the page after the cap is never requested.
         pages = List.Generate(
             () => [ Page = pager(null), Count = 1 ],
             each (maxPages = null or [Count] <= maxPages) and [Page] <> null,
-            each [ Page = if Value.Metadata(_[Page])[Next] = null then null else pager(_[Page]), Count = _[Count] + 1 ],
-            each [Page])
+            each [ Page = if next(_[Page]) = null or isEnough(_[Page]) then null else pager(_[Page]), Count = _[Count] + 1 ],
+            each [Page]),
+        combined = Table.Combine(pages)
     in
-        Table.Combine(pages);
+        if maxRows = null then combined else Table.FirstN(combined, maxRows);

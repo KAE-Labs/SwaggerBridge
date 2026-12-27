@@ -3,7 +3,7 @@
 // Surface API:
 //   SwaggerBridge.WebContents(baseUrl, relativePath, options) -> [Body, Headers, Status]
 //   SwaggerBridge.MakeTransport(baseUrl, headers, query)      -> (url, query, headers) => [Body, Headers, Status]
-//   SwaggerBridge.FetchSpec(url, headers)                     -> binary (buffered)
+//   SwaggerBridge.FetchSpec(url, headers)                     -> binary (buffered JSON; YAML is converted)
 //
 // ManualCredentials is always on: the Auth module builds the credential headers and query
 // itself, and the engine rejects an Authorization header unless it is told to stand back.
@@ -80,4 +80,7 @@ shared SwaggerBridge.FetchSpec = (url as text, headers as record) as binary =>
             error Extension.CredentialError(Credential.AccessDenied, "The OpenAPI document needs credentials (HTTP " & Text.From(final) & ").")
         else if final = 404 then
             error Error.Record("DataSource.NotFound", "No OpenAPI document was found at " & url & ".")
-        else Binary.Buffer(response);
+        else
+            let content = Binary.Buffer(response) in
+                // Converted once here, because the document is read several times.
+                if (try Json.Document(content))[HasError] then Binary.Buffer(Json.FromValue(SwaggerBridge.ReadSpec(content))) else content;

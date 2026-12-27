@@ -40,7 +40,7 @@ shared RefResolver.Deref = (node as any, doc as record, specUrl as nullable text
         // No credentials: a ref can point at any host.
         target = try
             let
-                targetDoc = if file = "" then doc else Json.Document(Web.Contents(url, [ ManualCredentials = true ])),
+                targetDoc = if file = "" then doc else SwaggerBridge.ReadDocument(Binary.Buffer(Web.Contents(url, [ ManualCredentials = true ]))),
                 value = if fragment = "#" then targetDoc else RefResolver.ResolveInternal(targetDoc, fragment)
             in
                 if value is record then [ Value = value, Doc = targetDoc ] else error "RefResolver: ref target isn't an object"
