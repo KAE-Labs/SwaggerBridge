@@ -3,8 +3,9 @@
 All notable changes to SwaggerBridge are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.1.2] - 2026-12-27
 
+- New icon.
 - Power BI now lists the connector as "SwaggerBridge by KAE Labs". Existing reports are unaffected.
 
 ## [0.1.1] - 2026-12-26
