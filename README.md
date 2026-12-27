@@ -1,3 +1,7 @@
+<div align="center">
+  <img src=".github/banner.png" alt="SwaggerBridge by KAE Labs: turn any Swagger or OpenAPI document into Power BI tables" width="100%" />
+</div>
+
 # SwaggerBridge
 
 A free Power BI connector that turns any Swagger or OpenAPI document into tables.
