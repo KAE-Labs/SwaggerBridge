@@ -139,7 +139,12 @@ Parser._Parameters = (op as record, item as record, spec as record, specUrl as n
 Parser._Parameter = (p as record, doc as record, specUrl as nullable text) as record =>
     let
         // 3.x puts the type under schema; 2.0 writes it on the parameter itself.
-        schema = RefResolver.Deref(Record.FieldOrDefault(p, "schema", p), doc, specUrl)[Value],
+        written = Record.FieldOrDefault(p, "schema", p),
+        schema = Columns._Simplify(written, doc, specUrl),
+        // A default can sit beside a $ref or anyOf, while the enum and maximum are inside it.
+        find = (name) => Record.FieldOrDefault(written, name, null)
+            ?? Record.FieldOrDefault(RefResolver.Deref(written, doc, specUrl)[Value], name, null)
+            ?? Record.FieldOrDefault(schema, name, null),
         // Arrays repeat the parameter (a=1&a=2) by default in 3.x, and are comma-separated in 2.0.
         explode = if Record.HasFields(p, {"schema"}) then Record.FieldOrDefault(p, "explode", true)
                   else Record.FieldOrDefault(p, "collectionFormat", "csv") = "multi"
@@ -148,13 +153,24 @@ Parser._Parameter = (p as record, doc as record, specUrl as nullable text) as re
             Name        = p[name],
             In          = p[in],
             Required    = Record.FieldOrDefault(p, "required", false) or p[in] = "path",
-            Type        = TypeMapping.Map(schema, Diagnostics.New())[Type],
-            Default     = Record.FieldOrDefault(schema, "default", null),
-            Maximum     = Record.FieldOrDefault(schema, "maximum", null),
-            Enum        = Record.FieldOrDefault(schema, "enum", null),
+            Type        = Parser._ParameterType(schema, doc, specUrl),
+            Default     = find("default"),
+            Maximum     = find("maximum"),
+            Enum        = find("enum"),
             Explode     = explode,
             Description = Record.FieldOrDefault(p, "description", null) ?? ""
         ];
+
+// A parameter that allows more than one type accepts any value, which is sent as typed.
+Parser._ParameterType = (schema as record, doc as record, specUrl as nullable text) as type =>
+    let
+        choices = Record.FieldOrDefault(schema, "anyOf", null) ?? Record.FieldOrDefault(schema, "oneOf", null) ?? {},
+        kinds = List.Distinct(List.Transform(choices, each Columns._Kind(Columns._Simplify(_, Record.FieldOrDefault(Value.Metadata(schema), "Doc", doc), specUrl)))),
+        types = Record.FieldOrDefault(schema, "type", null)
+    in
+        if types = null and kinds = { "text" } then type text
+        else if types = null or (types is list and Columns._TypeName(schema) = null) then type any
+        else TypeMapping.Map(schema, Diagnostics.New())[Type];
 
 // The success response's schema, resolved far enough to see whether it is a list or an object
 // wrapping one: one level down, and two for the fields that commonly hold the rows.
