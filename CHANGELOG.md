@@ -3,7 +3,7 @@
 All notable changes to SwaggerBridge are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [SemVer](https://semver.org/).
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-12-27
 
 - Endpoints that need no input are also listed as tables, in a **Ready-to-load tables** folder. Tick one and choose Load. The functions are unchanged, so existing reports keep working.
 - Columns get their data types from the document. A column whose values don't match the document is left as it was.
